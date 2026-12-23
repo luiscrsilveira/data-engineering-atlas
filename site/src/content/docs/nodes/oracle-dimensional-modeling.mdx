@@ -34,7 +34,7 @@ deterministic data (500,000 orders, about 2,000,000 order lines).
 **Who it is for:** a junior DBA who knows basic SQL. **At the end** you can declare the grain of a fact table,
 build dimensions with surrogate keys, load and reconcile the fact and keep history with SCD type 2.
 
-**You need:** Docker with about 10 GB of free disk and 4 GB of memory.
+**You need:** Docker with about 10 GB of free disk and 4 GB of memory. The automated check (`./run.sh`) also needs [uv](https://docs.astral.sh/uv/).
 
 Every script and output below was produced by running the lab, and CI repeats it. Quotations point to the
 Oracle Database 26ai documentation.
@@ -146,7 +146,7 @@ Output of the lab run:
 
 <Code code={o3} lang="text" />
 
-`freight` is a value of the order. After the join with the lines it repeats on every row and the sum comes out about four times too high. The **grain** is what one row represents, and it is the first decision of the model: [One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+`freight` is a value of the order. After the join with the lines it repeats on every row and the sum comes out about four times too high. The **grain** is what one row represents, and choosing it is one of the most important tasks of the design: [One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
 In this lab the grain is **one row per order line**. `freight` does not belong to that grain and stays out of the fact: [Dimensional modeling experts generally recommend that each fact table store just one grain level.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
@@ -160,6 +160,8 @@ On the table whose grain is the order, `src_order`, before any join with the lin
 ## Step 4. Create the date dimension
 
 **Goal:** Generate one row per day, from 2025 to 2027.
+
+Steps 4 to 6 create tables, so run each one once. A second run raises `ORA-00955` and `ORA-00001` and adds no rows. To start over, go back to step 1, which drops every table of the lab.
 
 Run `@/lab/04_dim_date.sql`:
 
@@ -236,7 +238,7 @@ Output of the lab run:
 
 Each fact row has three dimension keys, the measures, and `order_id` with `line_no`. `order_id` has no dimension of its own: it is a *degenerate dimension*. `quantity` and `amount` can be summed; `unit_price` cannot: [Non-additive facts cannot be added at all.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
-The lab creates enabled foreign keys, so the database checks the load. In production the usual choice differs: [data warehousing systems often implement them as declarative, non-enforced conditions, relying on the ETL process to ensure data consistency.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+The lab creates enabled foreign keys, so the database checks the load. In production it is often different: [data warehousing systems often implement them as declarative, non-enforced conditions, relying on the ETL process to ensure data consistency.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
 <details>
 <summary>Check your understanding: Why does the customer lookup compare dates?</summary>
@@ -293,6 +295,8 @@ There is no index on `date_key`, and the query needs half of the rows. At that f
 
 **Goal:** Move customer 42 to Portugal on 2027-01-01 without rewriting the past.
 
+Run this step **once**. A second run damages the dimension: it closes the Portugal version with an empty period, adds a third version of customer 42 and commits, and only the inserts of the orders and facts fail (`ORA-00001`). To repeat it, run steps 1 to 6 first.
+
 Run `@/lab/09_scd2.sql`:
 
 <Code code={s9} lang="sql" title="09_scd2.sql" />
@@ -307,8 +311,6 @@ Run `@/lab/09_scd2.sql`:
 Output of the lab run:
 
 <Code code={o9} lang="text" />
-
-Run this step **once**. To repeat it, run steps 1 to 6 first.
 
 [When a dimension value changes, a new dimension row showing the new value and having a new surrogate key is created.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) The old version ends on 2027-01-01 and the new one (key 100001) starts that day. `valid_to` is not part of the period: a sale on 2027-01-01 uses the new version.
 

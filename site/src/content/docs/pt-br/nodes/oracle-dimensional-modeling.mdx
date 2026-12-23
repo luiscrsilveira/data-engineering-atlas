@@ -34,7 +34,7 @@ sintéticos e determinísticos (500.000 pedidos, cerca de 2.000.000 de itens).
 **Para quem:** um DBA júnior que conhece SQL básico. **Ao final** você consegue declarar o grão de uma fact
 table, criar dimensões com surrogate key, carregar e conciliar a fato e preservar o histórico com SCD tipo 2.
 
-**Você precisa de:** Docker com cerca de 10 GB livres em disco e 4 GB de memória.
+**Você precisa de:** Docker com cerca de 10 GB livres em disco e 4 GB de memória. A verificação automatizada (`./run.sh`) também precisa do [uv](https://docs.astral.sh/uv/).
 
 Todos os scripts e saídas abaixo foram produzidos executando o laboratório, e o CI o repete. As citações (em
 inglês, como no original) apontam para a documentação do Oracle Database 26ai.
@@ -146,7 +146,7 @@ Saída da execução do laboratório:
 
 <Code code={o3} lang="text" />
 
-O `freight` é um valor do pedido. Depois do join com os itens, ele se repete em cada linha e a soma sai cerca de quatro vezes maior. O **grão** é o que uma linha representa, e é a primeira decisão do modelo: [One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+O `freight` é um valor do pedido. Depois do join com os itens, ele se repete em cada linha e a soma sai cerca de quatro vezes maior. O **grão** é o que uma linha representa, e escolhê-lo é uma das tarefas mais importantes do desenho: [One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
 Neste laboratório o grão é **uma linha por item de pedido**. O `freight` não pertence a esse grão e fica fora da fato: [Dimensional modeling experts generally recommend that each fact table store just one grain level.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
@@ -160,6 +160,8 @@ Na tabela em que o grão é o pedido, `src_order`, antes de qualquer join com os
 ## Passo 4. Crie a dimensão de data
 
 **Objetivo:** Gerar uma linha por dia, de 2025 a 2027.
+
+Os passos 4 a 6 criam tabelas, então execute cada um uma vez. Uma segunda execução gera `ORA-00955` e `ORA-00001` e não adiciona linhas. Para recomeçar, volte ao passo 1, que apaga todas as tabelas do laboratório.
 
 Execute `@/lab/04_dim_date.sql`:
 
@@ -236,7 +238,7 @@ Saída da execução do laboratório:
 
 Cada linha da fato tem três chaves de dimensão, as medidas e `order_id` com `line_no`. O `order_id` não tem dimensão própria: é uma *degenerate dimension*. `quantity` e `amount` podem ser somadas; `unit_price` não: [Non-additive facts cannot be added at all.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
-O laboratório cria as foreign keys habilitadas, para que o banco confira a carga. Em produção a escolha costuma ser outra: [data warehousing systems often implement them as declarative, non-enforced conditions, relying on the ETL process to ensure data consistency.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+O laboratório cria as foreign keys habilitadas, para que o banco confira a carga. Em produção muitas vezes é diferente: [data warehousing systems often implement them as declarative, non-enforced conditions, relying on the ETL process to ensure data consistency.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
 <details>
 <summary>Teste seu entendimento: Por que o lookup do cliente compara datas?</summary>
@@ -293,6 +295,8 @@ Não há índice em `date_key`, e a consulta precisa de metade das linhas. Com e
 
 **Objetivo:** Mover o cliente 42 para Portugal em 2027-01-01 sem reescrever o passado.
 
+Execute este passo **uma vez**. Uma segunda execução estraga a dimensão: ela fecha a versão de Portugal com um período vazio, cria uma terceira versão do cliente 42 e faz commit, e só os inserts dos pedidos e das fatos falham (`ORA-00001`). Para repeti-lo, rode antes os passos 1 a 6.
+
 Execute `@/lab/09_scd2.sql`:
 
 <Code code={s9} lang="sql" title="09_scd2.sql" />
@@ -307,8 +311,6 @@ Execute `@/lab/09_scd2.sql`:
 Saída da execução do laboratório:
 
 <Code code={o9} lang="text" />
-
-Execute este passo **uma vez**. Para repeti-lo, rode antes os passos 1 a 6.
 
 [When a dimension value changes, a new dimension row showing the new value and having a new surrogate key is created.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) A versão antiga termina em 2027-01-01 e a nova (chave 100001) começa nesse dia. `valid_to` não faz parte do período: uma venda em 2027-01-01 usa a versão nova.
 
