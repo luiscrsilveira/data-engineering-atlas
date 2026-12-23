@@ -146,7 +146,7 @@ Output of the lab run:
 
 <Code code={o3} lang="text" />
 
-`freight` is a value of the order. After the join with the lines it repeats on every row and the sum comes out about four times too high. The **grain** is what one row represents, and it is the first decision of the model: [Data Grain One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+`freight` is a value of the order. After the join with the lines it repeats on every row and the sum comes out about four times too high. The **grain** is what one row represents, and it is the first decision of the model: [One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
 In this lab the grain is **one row per order line**. `freight` does not belong to that grain and stays out of the fact: [Dimensional modeling experts generally recommend that each fact table store just one grain level.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
@@ -262,7 +262,7 @@ Rows, quantity and revenue match; there is no duplicated grain and no lost line.
 <details>
 <summary>Check your understanding: What would catch a customer with two versions for the same period?</summary>
 
-The grain and totals checks: the join would return two rows per line. The primary key `(order_id, line_no)` would reject the load.
+The primary key `(order_id, line_no)`: the join would return two rows per line and the load would fail with `ORA-00001`, leaving the fact empty. The totals and `missing_lines` would show it. The grain query matters when the database does not enforce the key.
 
 </details>
 
@@ -280,12 +280,12 @@ Output of the lab run:
 
 The result is the same, with four tables and three joins, and the year filter is `d.year = 2026`.
 
-Compare `Buffers` and `Writes` with step 2. In the lab run **the star did not read fewer buffers**: the fact has no partitioning or index that helps this query, and it is read in full. The source query, on the other hand, wrote blocks to temporary space. The gain shown here is a simpler query with explicit meaning; performance depends on physical design, such as the partitioning of the [previous node](../oracle-partitioning/). If `DBMS_XPLAN` answers `cannot fetch plan`, run the step again.
+Compare `Buffers` and `Writes` with step 2. In the lab run **the star did not read fewer buffers**: both queries read their largest table in full, and `fact_sales` takes more blocks than `src_order_item`, because each row also carries the dimension keys and `amount`. The source query, on the other hand, wrote blocks to temporary space. The gain shown here is a simpler query with explicit meaning; performance depends on physical design, such as the partitioning of the [previous node](../oracle-partitioning/). If `DBMS_XPLAN` answers `cannot fetch plan`, run the step again.
 
 <details>
 <summary>Check your understanding: Why does the plan use no index on the fact?</summary>
 
-The query reads half of the rows. At that fraction a full scan is the expected path.
+There is no index on `date_key`, and the query needs half of the rows. At that fraction a full scan is the expected path.
 
 </details>
 
@@ -310,7 +310,7 @@ Output of the lab run:
 
 Run this step **once**. To repeat it, run steps 1 to 6 first.
 
-[Type 2 When a dimension value changes, a new dimension row showing the new value and having a new surrogate key is created.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) The old version ends on 2027-01-01 and the new one (key 100001) starts that day. `valid_to` is not part of the period: a sale on 2027-01-01 uses the new version.
+[When a dimension value changes, a new dimension row showing the new value and having a new surrogate key is created.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) The old version ends on 2027-01-01 and the new one (key 100001) starts that day. `valid_to` is not part of the period: a sale on 2027-01-01 uses the new version.
 
 On the star, the 2025 and 2026 sales stay in AMER. On the source, which only keeps the current country, the same question now puts them in EMEA. That is what the surrogate key is for: the fact points to a **version** of the customer.
 

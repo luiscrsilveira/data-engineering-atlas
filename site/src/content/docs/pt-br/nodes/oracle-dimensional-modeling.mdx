@@ -146,7 +146,7 @@ Saída da execução do laboratório:
 
 <Code code={o3} lang="text" />
 
-O `freight` é um valor do pedido. Depois do join com os itens, ele se repete em cada linha e a soma sai cerca de quatro vezes maior. O **grão** é o que uma linha representa, e é a primeira decisão do modelo: [Data Grain One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+O `freight` é um valor do pedido. Depois do join com os itens, ele se repete em cada linha e a soma sai cerca de quatro vezes maior. O **grão** é o que uma linha representa, e é a primeira decisão do modelo: [One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
 Neste laboratório o grão é **uma linha por item de pedido**. O `freight` não pertence a esse grão e fica fora da fato: [Dimensional modeling experts generally recommend that each fact table store just one grain level.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
 
@@ -262,7 +262,7 @@ Linhas, quantidade e receita são iguais; não há grão duplicado nem item perd
 <details>
 <summary>Teste seu entendimento: Qual conferência pegaria um cliente com duas versões no mesmo período?</summary>
 
-A de grão e a de totais: o join devolveria duas linhas por item. A primary key `(order_id, line_no)` rejeitaria a carga.
+A primary key `(order_id, line_no)`: o join devolveria duas linhas por item e a carga falharia com `ORA-00001`, deixando a fato vazia. Os totais e o `missing_lines` mostrariam isso. A consulta de grão é útil quando a chave não é imposta pelo banco.
 
 </details>
 
@@ -280,12 +280,12 @@ Saída da execução do laboratório:
 
 O resultado é o mesmo, com quatro tabelas e três joins, e o filtro de ano é `d.year = 2026`.
 
-Compare `Buffers` e `Writes` com o passo 2. Na execução do laboratório **a estrela não leu menos buffers**: a fato não tem partitioning nem índice que ajude esta consulta, e é lida inteira. A consulta na origem, por outro lado, gravou blocos em área temporária. O ganho demonstrado aqui é a consulta mais simples e o significado explícito; desempenho depende de desenho físico, como o partitioning do [nó anterior](../oracle-partitioning/). Se o `DBMS_XPLAN` responder `cannot fetch plan`, execute o passo de novo.
+Compare `Buffers` e `Writes` com o passo 2. Na execução do laboratório **a estrela não leu menos buffers**: as duas consultas leem inteira a sua maior tabela, e a `fact_sales` ocupa mais blocos que a `src_order_item`, porque cada linha carrega também as chaves das dimensões e o `amount`. A consulta na origem, por outro lado, gravou blocos em área temporária. O ganho demonstrado aqui é a consulta mais simples e o significado explícito; desempenho depende de desenho físico, como o partitioning do [nó anterior](../oracle-partitioning/). Se o `DBMS_XPLAN` responder `cannot fetch plan`, execute o passo de novo.
 
 <details>
 <summary>Teste seu entendimento: Por que o plano não usa índice na fato?</summary>
 
-A consulta lê metade das linhas. Com essa fração, ler a tabela inteira é o caminho esperado.
+Não há índice em `date_key`, e a consulta precisa de metade das linhas. Com essa fração, ler a tabela inteira é o caminho esperado.
 
 </details>
 
@@ -310,7 +310,7 @@ Saída da execução do laboratório:
 
 Execute este passo **uma vez**. Para repeti-lo, rode antes os passos 1 a 6.
 
-[Type 2 When a dimension value changes, a new dimension row showing the new value and having a new surrogate key is created.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) A versão antiga termina em 2027-01-01 e a nova (chave 100001) começa nesse dia. `valid_to` não faz parte do período: uma venda em 2027-01-01 usa a versão nova.
+[When a dimension value changes, a new dimension row showing the new value and having a new surrogate key is created.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) A versão antiga termina em 2027-01-01 e a nova (chave 100001) começa nesse dia. `valid_to` não faz parte do período: uma venda em 2027-01-01 usa a versão nova.
 
 Na estrela, as vendas de 2025 e 2026 continuam em AMER. Na origem, que só guarda o país atual, a mesma pergunta passa a atribuí-las a EMEA. É para isso que a surrogate key existe: a fato aponta para uma **versão** do cliente.
 
