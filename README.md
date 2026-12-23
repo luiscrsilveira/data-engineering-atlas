@@ -26,6 +26,7 @@ acceptance criteria, and the tests check them.
 
 ```bash
 cd examples/oracle-partitioning && ./run.sh          # Docker and uv
+cd examples/oracle-dimensional-modeling && ./run.sh # or this node (port 15211)
 cd site && npm ci && npm run dev                     # Node 24
 ```
 

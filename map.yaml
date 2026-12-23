@@ -5,7 +5,7 @@
   nodes: [Data lifecycle, SQL, Linux and shell, Git, Idempotency, Distributed systems]
 - branch: Modeling
   pt: "Modelagem"
-  nodes: [OLTP and OLAP, Normalization, Dimensional modeling, Slowly changing dimensions]
+  nodes: [OLTP and OLAP, Normalization, { title: Dimensional modeling, pt: Modelagem dimensional, page: nodes/oracle-dimensional-modeling, seal: tested }, Slowly changing dimensions]
 - branch: Oracle Database
   nodes:
     - { title: Partitioning and indexing, pt: Partitioning e indexação, page: nodes/oracle-partitioning, seal: tested }

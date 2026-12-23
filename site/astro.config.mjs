@@ -15,6 +15,7 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/luiscrsilveira/data-engineering-atlas' }],
       sidebar: [
         { label: 'Map', translations: { 'pt-BR': 'Mapa' }, link: '/' },
+        { label: 'Modeling', translations: { 'pt-BR': 'Modelagem' }, items: ['nodes/oracle-dimensional-modeling'] },
         { label: 'Oracle Database', items: ['nodes/oracle-partitioning'] },
       ],
     }),

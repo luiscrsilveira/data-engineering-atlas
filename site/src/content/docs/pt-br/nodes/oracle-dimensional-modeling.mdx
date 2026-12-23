@@ -1,0 +1,345 @@
+---
+title: 'Modelagem dimensional: laboratório prático'
+description: 'Laboratório passo a passo para DBA júnior: do modelo de pedidos à estrela, com grão, surrogate keys, conciliação e SCD tipo 2.'
+---
+import { Badge, Code } from '@astrojs/starlight/components';
+import sourceSql from '../../../../../../examples/oracle-dimensional-modeling/sql/source.sql?raw';
+import dataSql from '../../../../../../examples/oracle-dimensional-modeling/sql/data.sql?raw';
+import dim_dateSql from '../../../../../../examples/oracle-dimensional-modeling/sql/dim_date.sql?raw';
+import dimensionsSql from '../../../../../../examples/oracle-dimensional-modeling/sql/dimensions.sql?raw';
+import factSql from '../../../../../../examples/oracle-dimensional-modeling/sql/fact.sql?raw';
+import scd2Sql from '../../../../../../examples/oracle-dimensional-modeling/sql/scd2.sql?raw';
+import s1 from '../../../../../../examples/oracle-dimensional-modeling/lab/01_source.sql?raw';
+import o1 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/01_source.txt?raw';
+import s2 from '../../../../../../examples/oracle-dimensional-modeling/lab/02_question.sql?raw';
+import o2 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/02_question.txt?raw';
+import s3 from '../../../../../../examples/oracle-dimensional-modeling/lab/03_grain.sql?raw';
+import o3 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/03_grain.txt?raw';
+import s4 from '../../../../../../examples/oracle-dimensional-modeling/lab/04_dim_date.sql?raw';
+import o4 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/04_dim_date.txt?raw';
+import s5 from '../../../../../../examples/oracle-dimensional-modeling/lab/05_dimensions.sql?raw';
+import o5 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/05_dimensions.txt?raw';
+import s6 from '../../../../../../examples/oracle-dimensional-modeling/lab/06_fact.sql?raw';
+import o6 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/06_fact.txt?raw';
+import s7 from '../../../../../../examples/oracle-dimensional-modeling/lab/07_reconcile.sql?raw';
+import o7 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/07_reconcile.txt?raw';
+import s8 from '../../../../../../examples/oracle-dimensional-modeling/lab/08_star_query.sql?raw';
+import o8 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/08_star_query.txt?raw';
+import s9 from '../../../../../../examples/oracle-dimensional-modeling/lab/09_scd2.sql?raw';
+import o9 from '../../../../../../examples/oracle-dimensional-modeling/lab/out/09_scd2.txt?raw';
+
+<Badge text="tested" variant="success" /> Oracle Database 26ai Free · pedidos de e-commerce com dados
+sintéticos e determinísticos (500.000 pedidos, cerca de 2.000.000 de itens).
+
+**Para quem:** um DBA júnior que conhece SQL básico. **Ao final** você consegue declarar o grão de uma fact
+table, criar dimensões com surrogate key, carregar e conciliar a fato e preservar o histórico com SCD tipo 2.
+
+**Você precisa de:** Docker com cerca de 10 GB livres em disco e 4 GB de memória.
+
+Todos os scripts e saídas abaixo foram produzidos executando o laboratório, e o CI o repete. As citações (em
+inglês, como no original) apontam para a documentação do Oracle Database 26ai.
+
+[The term star schema is another way of referring to a “dimensional modeling” approach to defining your data model.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+
+```text
+src_country ── src_customer ── src_order
+                                   │
+src_category ── src_product ── src_order_item
+
+                 dim_date
+                    │
+dim_customer ── fact_sales ── dim_product
+```
+
+## Termos que você precisa saber
+
+| Termo | Significado |
+|---|---|
+| OLTP | o sistema que registra os pedidos, normalizado |
+| fact table | a tabela das medidas: quantidade, valor |
+| dimension | a tabela que descreve a medida: quando, quem, o quê |
+| grain | o que uma linha da fato representa |
+| surrogate key | chave criada pelo data warehouse, sem significado no sistema de origem |
+
+## Inicie o laboratório
+
+```bash
+git clone https://github.com/luiscrsilveira/data-engineering-atlas.git
+cd data-engineering-atlas/examples/oracle-dimensional-modeling
+[ -f .env ] || echo "ORACLE_PASSWORD=A$(openssl rand -hex 12)" > .env
+docker compose up -d --wait
+docker compose exec db bash -c 'sqlplus "atlas/$APP_USER_PASSWORD@localhost/FREEPDB1"'
+```
+
+```sql
+SQL> @/lab/setup.sql
+```
+
+O último comando abre o SQL*Plus. Execute cada passo com `@/lab/<script>`, em ordem.
+
+
+## Passo 1. Crie a origem
+
+**Objetivo:** Criar o sistema de pedidos e ver um pedido com seus itens.
+
+Execute `@/lab/01_source.sql`:
+
+<Code code={s1} lang="sql" title="01_source.sql" />
+
+<details>
+<summary>source.sql</summary>
+
+<Code code={sourceSql} lang="sql" title="source.sql" />
+
+</details>
+
+<details>
+<summary>data.sql</summary>
+
+<Code code={dataSql} lang="sql" title="data.sql" />
+
+</details>
+
+Saída da execução do laboratório:
+
+<Code code={o1} lang="text" />
+
+A origem é normalizada: a região fica no país, o nome da categoria fica na categoria. Cada fato é gravado em um lugar só, o que é bom para registrar pedidos.
+
+<details>
+<summary>Teste seu entendimento: Onde está a região de um cliente?</summary>
+
+Em `src_country`. Para chegar a ela é preciso passar por `src_customer`.
+
+</details>
+
+## Passo 2. Faça a pergunta na origem
+
+**Objetivo:** Responder: qual foi a receita por região e categoria em 2026?
+
+Execute `@/lab/02_question.sql`:
+
+<Code code={s2} lang="sql" title="02_question.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o2} lang="text" />
+
+São seis tabelas e cinco joins. A resposta está certa, mas quem pergunta precisa conhecer o modelo inteiro. Anote o plano: a coluna `Buffers` conta blocos lidos e `Writes`, blocos gravados em área temporária.
+
+<details>
+<summary>Teste seu entendimento: Por que não há uma coluna de receita na origem?</summary>
+
+Ela é calculada: `quantity * unit_price`. Cada consulta repete a fórmula.
+
+</details>
+
+## Passo 3. Descubra o grão
+
+**Objetivo:** Ver o que acontece quando um valor do pedido é somado no nível do item.
+
+Execute `@/lab/03_grain.sql`:
+
+<Code code={s3} lang="sql" title="03_grain.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o3} lang="text" />
+
+O `freight` é um valor do pedido. Depois do join com os itens, ele se repete em cada linha e a soma sai cerca de quatro vezes maior. O **grão** é o que uma linha representa, e é a primeira decisão do modelo: [Data Grain One of the most important tasks when designing your model is to consider the level of detail it will provide, referred to as the grain of the data.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+
+Neste laboratório o grão é **uma linha por item de pedido**. O `freight` não pertence a esse grão e fica fora da fato: [Dimensional modeling experts generally recommend that each fact table store just one grain level.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+
+<details>
+<summary>Teste seu entendimento: Como somar o `freight` corretamente?</summary>
+
+Na tabela em que o grão é o pedido, `src_order`, antes de qualquer join com os itens.
+
+</details>
+
+## Passo 4. Crie a dimensão de data
+
+**Objetivo:** Gerar uma linha por dia, de 2025 a 2027.
+
+Execute `@/lab/04_dim_date.sql`:
+
+<Code code={s4} lang="sql" title="04_dim_date.sql" />
+
+<details>
+<summary>dim_date.sql</summary>
+
+<Code code={dim_dateSql} lang="sql" title="dim_date.sql" />
+
+</details>
+
+Saída da execução do laboratório:
+
+<Code code={o4} lang="text" />
+
+A `dim_date` guarda ano, trimestre, mês e dia da semana como colunas, e a consulta não precisa calcular nada a partir da data. A chave `yyyymmdd` é legível e ordenável.
+
+<details>
+<summary>Teste seu entendimento: Por que incluir 2027 se os pedidos terminam em 2026?</summary>
+
+Pedidos novos precisam encontrar a data. O passo 9 insere pedidos de 2027.
+
+</details>
+
+## Passo 5. Crie as dimensões de cliente e produto
+
+**Objetivo:** Juntar as tabelas da origem em duas dimensões com surrogate key.
+
+Execute `@/lab/05_dimensions.sql`:
+
+<Code code={s5} lang="sql" title="05_dimensions.sql" />
+
+<details>
+<summary>dimensions.sql</summary>
+
+<Code code={dimensionsSql} lang="sql" title="dimensions.sql" />
+
+</details>
+
+Saída da execução do laboratório:
+
+<Code code={o5} lang="text" />
+
+O nome do país, a região e o nome da categoria são repetidos em cada linha: a dimensão é **desnormalizada** de propósito. A chave nova (`customer_key`, `product_key`) é a surrogate key: [Surrogate or artificial keys, usually sequential integers, are recommended for dimension tables.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) [By using surrogate keys, the data is insulated from operational changes.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+
+Aqui a chave é numerada na ordem da chave de origem, para que o laboratório se repita igual. Por isso os dois números coincidem agora; o passo 9 mostra onde eles se separam.
+
+<details>
+<summary>Teste seu entendimento: Para que servem `valid_from` e `valid_to`?</summary>
+
+Para guardar mais de uma versão do mesmo cliente, cada uma com seu período.
+
+</details>
+
+## Passo 6. Carregue a fato
+
+**Objetivo:** Trocar as chaves da origem pelas surrogate keys e gravar as medidas.
+
+Execute `@/lab/06_fact.sql`:
+
+<Code code={s6} lang="sql" title="06_fact.sql" />
+
+<details>
+<summary>fact.sql</summary>
+
+<Code code={factSql} lang="sql" title="fact.sql" />
+
+</details>
+
+Saída da execução do laboratório:
+
+<Code code={o6} lang="text" />
+
+Cada linha da fato tem três chaves de dimensão, as medidas e `order_id` com `line_no`. O `order_id` não tem dimensão própria: é uma *degenerate dimension*. `quantity` e `amount` podem ser somadas; `unit_price` não: [Non-additive facts cannot be added at all.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+
+O laboratório cria as foreign keys habilitadas, para que o banco confira a carga. Em produção a escolha costuma ser outra: [data warehousing systems often implement them as declarative, non-enforced conditions, relying on the ETL process to ensure data consistency.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
+
+<details>
+<summary>Teste seu entendimento: Por que o lookup do cliente compara datas?</summary>
+
+Para escolher a versão do cliente válida na data do pedido. Hoje há só uma por cliente.
+
+</details>
+
+## Passo 7. Concilie com a origem
+
+**Objetivo:** Provar que a estrela tem os mesmos dados.
+
+Execute `@/lab/07_reconcile.sql`:
+
+<Code code={s7} lang="sql" title="07_reconcile.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o7} lang="text" />
+
+Linhas, quantidade e receita são iguais; não há grão duplicado nem item perdido. Uma estrela sem essa conferência é só uma cópia em que ninguém sabe se pode confiar. Um join com lookup que não encontra a chave descarta a linha sem erro, e é a contagem que revela isso.
+
+<details>
+<summary>Teste seu entendimento: Qual conferência pegaria um cliente com duas versões no mesmo período?</summary>
+
+A de grão e a de totais: o join devolveria duas linhas por item. A primary key `(order_id, line_no)` rejeitaria a carga.
+
+</details>
+
+## Passo 8. Faça a mesma pergunta na estrela
+
+**Objetivo:** Repetir o passo 2 e comparar resultado, SQL e plano.
+
+Execute `@/lab/08_star_query.sql`:
+
+<Code code={s8} lang="sql" title="08_star_query.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o8} lang="text" />
+
+O resultado é o mesmo, com quatro tabelas e três joins, e o filtro de ano é `d.year = 2026`.
+
+Compare `Buffers` e `Writes` com o passo 2. Na execução do laboratório **a estrela não leu menos buffers**: a fato não tem partitioning nem índice que ajude esta consulta, e é lida inteira. A consulta na origem, por outro lado, gravou blocos em área temporária. O ganho demonstrado aqui é a consulta mais simples e o significado explícito; desempenho depende de desenho físico, como o partitioning do [nó anterior](../oracle-partitioning/). Se o `DBMS_XPLAN` responder `cannot fetch plan`, execute o passo de novo.
+
+<details>
+<summary>Teste seu entendimento: Por que o plano não usa índice na fato?</summary>
+
+A consulta lê metade das linhas. Com essa fração, ler a tabela inteira é o caminho esperado.
+
+</details>
+
+## Passo 9. Mude um cliente de região (SCD tipo 2)
+
+**Objetivo:** Mover o cliente 42 para Portugal em 2027-01-01 sem reescrever o passado.
+
+Execute `@/lab/09_scd2.sql`:
+
+<Code code={s9} lang="sql" title="09_scd2.sql" />
+
+<details>
+<summary>scd2.sql</summary>
+
+<Code code={scd2Sql} lang="sql" title="scd2.sql" />
+
+</details>
+
+Saída da execução do laboratório:
+
+<Code code={o9} lang="text" />
+
+Execute este passo **uma vez**. Para repeti-lo, rode antes os passos 1 a 6.
+
+[Type 2 When a dimension value changes, a new dimension row showing the new value and having a new surrogate key is created.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) A versão antiga termina em 2027-01-01 e a nova (chave 100001) começa nesse dia. `valid_to` não faz parte do período: uma venda em 2027-01-01 usa a versão nova.
+
+Na estrela, as vendas de 2025 e 2026 continuam em AMER. Na origem, que só guarda o país atual, a mesma pergunta passa a atribuí-las a EMEA. É para isso que a surrogate key existe: a fato aponta para uma **versão** do cliente.
+
+<details>
+<summary>Teste seu entendimento: O que aconteceria se a dimensão fosse atualizada no lugar (tipo 1)?</summary>
+
+As vendas antigas passariam para EMEA, como na consulta da origem, e relatórios já publicados mudariam.
+
+</details>
+
+## Star ou snowflake
+
+No snowflake a categoria voltaria a ser uma tabela ligada ao produto: [Snowflake schemas normalize dimensions to eliminate redundancy.](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html) Economiza repetição e acrescenta joins. Com 1.000 produtos, a repetição do nome da categoria não justifica.
+
+## Comparação: Data Vault 2.0
+
+*Não executado neste laboratório.* O Data Vault separa chaves de negócio (*hubs*), relacionamentos (*links*) e atributos com histórico (*satellites*). Ele é voltado a integrar várias origens e a auditar o que chegou; a estrela é voltada a quem consulta. É comum um Data Vault alimentar estrelas. Referência: Linstedt e Olschimke, *Building a Scalable Data Warehouse with Data Vault 2.0*.
+
+## Limpeza
+
+```bash
+docker compose down -v
+```
+
+## Verificação automatizada
+
+O `./run.sh` faz o exercício inteiro sem intervenção: gera os dados, roda
+[os testes](https://github.com/luiscrsilveira/data-engineering-atlas/blob/main/examples/oracle-dimensional-modeling/test_model.py) e repete os nove passos, falhando se um teste não passar ou um passo gerar erro.
+
+## Referências
+
+- [Data Warehousing Guide: logical design](https://docs.oracle.com/en/database/oracle/oracle-database/26/dwhsg/data-warehouse-logical-design.html)
