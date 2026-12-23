@@ -1,0 +1,5 @@
+.env
+.rows
+__pycache__/
+.pytest_cache/
+data/full/

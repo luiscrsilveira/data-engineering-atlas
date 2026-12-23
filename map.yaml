@@ -1,0 +1,35 @@
+# The map on the home page is generated from this file.
+# A node with `page` has content; its `seal` is tested, lab-verified or reference. Others are planned.
+- branch: Foundations
+  nodes: [Data lifecycle, SQL, Linux and shell, Git, Idempotency, Distributed systems]
+- branch: Modeling
+  nodes: [OLTP and OLAP, Normalization, Dimensional modeling, Slowly changing dimensions]
+- branch: Oracle Database
+  nodes:
+    - { title: Partitioning and indexing, page: nodes/oracle-partitioning, seal: lab-verified }
+    - Tuning and execution plans
+    - Multitenant
+    - RMAN
+    - Materialized views
+- branch: Oracle for data
+  nodes: [PL/SQL ETL, Oracle Data Integrator, Oracle Warehouse Builder, Change data capture]
+- branch: Oracle HA and replication
+  nodes: [ETL reads on a standby, Snapshot standby for load tests, RAC services and parallel loads, GoldenGate to the warehouse, GoldenGate to Bronze]
+- branch: Ingestion
+  nodes: [Batch, CDC, Streaming, Kafka, ETL ELT and reverse ETL]
+- branch: Storage
+  nodes: [Data warehouse, Data lake, Lakehouse, Iceberg, Delta Lake, Hudi, Medallion architecture, NoSQL, Distributed file systems]
+- branch: Processing
+  nodes: [Spark, Spark Structured Streaming, Flink, dbt, Hadoop]
+- branch: OCI
+  nodes: [IAM and fundamentals, Object Storage, Autonomous Database, Base Database, Data Integration, OCI GoldenGate, Data Flow, Terraform on OCI]
+- branch: AWS, Azure and GCP
+  nodes: [Object storage, Managed warehouse, Managed ETL, Managed streaming]
+- branch: Operations
+  nodes: [Airflow, Data quality, Data contracts, Observability, Testing, CI/CD, Containers, Infrastructure as code]
+- branch: Governance
+  nodes: [Lineage, Metadata, Masking, Encryption, GDPR]
+- branch: Serving
+  nodes: [Data marts, Business intelligence, Data APIs]
+- branch: Data for AI
+  nodes: [Embeddings, Vector search, RAG]
