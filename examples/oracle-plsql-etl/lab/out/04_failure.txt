@@ -5,9 +5,9 @@ BEGIN etl_orders.load_batch(2); END;
 *
 ERROR at line 1:
 ORA-02290: check constraint (ATLAS.LAB_FAIL) violated
-ORA-06512: at "ATLAS.ETL_ORDERS", line 282
-ORA-06512: at "ATLAS.ETL_ORDERS", line 108
-ORA-06512: at "ATLAS.ETL_ORDERS", line 275
+ORA-06512: at "ATLAS.ETL_ORDERS", line 292
+ORA-06512: at "ATLAS.ETL_ORDERS", line 115
+ORA-06512: at "ATLAS.ETL_ORDERS", line 285
 ORA-06512: at line 1
 Help: https://docs.oracle.com/error-help/db/ora-02290/
 

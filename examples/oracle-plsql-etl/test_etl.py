@@ -157,3 +157,36 @@ def test_fixed_row_loads_on_the_next_run(cur, second):
     load(cur, 2)
     assert last_runs(cur)[1] == ("STG_ORDER_LINE", 5210, 1, 0, 5202, 7)
     assert value(cur, "SELECT COUNT(*) FROM etl_reject WHERE row_no = 5204") == 0
+
+
+def test_correcting_this_batch_version_updates_it_in_place(cur, second):
+    # customer 1 got a new version from batch 2; the source now says it was another country
+    cur.execute("UPDATE stg_customer SET country_code = 'DE' WHERE batch_id = 2 AND row_no = 1")
+    load(cur, 2)
+    assert last_runs(cur)[0] == ("STG_CUSTOMER", 353, 0, 1, 349, 3)
+    assert rows(cur, """SELECT country_name, is_current FROM dim_customer
+                        WHERE customer_id = 1 ORDER BY valid_from""") == [
+        ("United States", "N"), ("Germany", "Y")]
+
+
+def test_values_that_do_not_fit_are_rejected_not_fatal(cur, second):
+    cur.execute(f"""INSERT INTO stg_customer VALUES
+        (2, 401, '10061', '{"x" * 31}', 'US'), (2, 402, '123456789', 'Customer', 'US'),
+        (2, 403, '1.5', 'Customer', 'US'),     (2, 404, '10062', NULL, 'US'),
+        (2, 405, '10062', 'Customer 10062', 'US')""")
+    cur.execute("""INSERT INTO stg_order_line VALUES
+        (2, 5301, '40010', '1.5', '1', '1', '2026-07-10', '1', '10.00'),
+        (2, 5302, '40011', '1',   '1', '1', '2026-07-10', '1', '10.005')""")
+    load(cur, 2)
+    found = dict(rows(cur, """SELECT row_no, reason FROM etl_reject
+                              WHERE row_no BETWEEN 401 AND 405 OR row_no IN (5301, 5302)"""))
+    assert found == {
+        401: "customer name is longer than 30 bytes",
+        402: "customer id is not a whole number of up to 8 digits",
+        403: "customer id is not a whole number of up to 8 digits",
+        404: "customer name is missing",   # the valid row 405 of the same customer loads
+        5301: "order id or line number is not a whole number",
+        5302: "unit price is not a valid amount"}
+    assert value(cur, "SELECT COUNT(*) FROM dim_customer WHERE customer_id = 10062") == 1
+    assert value(cur, """SELECT COUNT(*) FROM etl_run WHERE status = 'SUCCESS' AND rows_read <>
+                         rows_inserted + rows_updated + rows_unchanged + rows_rejected""") == 0

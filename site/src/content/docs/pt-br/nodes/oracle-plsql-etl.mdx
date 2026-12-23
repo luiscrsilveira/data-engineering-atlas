@@ -182,7 +182,7 @@ A constraint existe só para quebrar a carga: ela recusa a nova versão de um cl
 A falha continua registrada, porque `log_failure` é uma autonomous transaction: [if the main transaction rolls back, nested transactions roll back, but autonomous transactions do not.](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/autonomous-transactions.html) Sem ela, o `ROLLBACK` apagaria também o registro no log. Depois, `RAISE` entrega o erro a quem chamou, para o agendador enxergar a falha.
 
 <details>
-<summary>Teste seu entendimento: E se `load_batch` fizesse commit a cada 1.000 linhas?</summary>
+<summary>Teste seu entendimento: Em um batch maior, e se `load_batch` fizesse commit a cada 1.000 linhas?</summary>
 
 As versões fechadas e parte dos dados ficariam, e você teria de descobrir à mão o que foi carregado.
 
@@ -209,7 +209,7 @@ Os dois tipos de rejeito vêm de lugares diferentes:
 
 A linha 5210 é do cliente 10051, cuja própria linha foi rejeitada, então ela também é. Uma mudança rejeitada de um cliente existente mantém a versão atual, e os pedidos dele carregam.
 
-A fato é gravada com `MERGE`, que insere ou atualiza por `(order_id, line_no)`. A chave repetida tem de ser tratada antes: [You cannot update the same row of the target table multiple times in the same MERGE statement.](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/MERGE.html)
+A fato é gravada com `MERGE`, que insere ou atualiza por `(order_id, line_no)`. A carga rejeita a chave repetida já na consulta, antes disso. O `FORALL` executa um `MERGE` por linha, então a repetição não geraria erro: a última linha sobrescreveria a anterior em silêncio. Um único `MERGE` set-based a recusaria: [You cannot update the same row of the target table multiple times in the same MERGE statement.](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/MERGE.html)
 
 <details>
 <summary>Teste seu entendimento: Por que guardar o rejeito em uma tabela, e não só imprimir?</summary>
@@ -313,6 +313,7 @@ Quando um comando faz a carga inteira e a mensagem de erro do Oracle serve como 
 - Duas sessões carregando ao mesmo tempo: nada impede. Um job real usaria um lock ou o agendamento.
 - Linhas apagadas na origem: um batch só traz o que chegou.
 - Uma mudança que chega atrasada, com vigência mais antiga: o batch antigo é recusado, não entra no meio do histórico.
+- Correção da primeira versão de um cliente: carregar a linha corrigida cria uma versão nova a partir da data do batch. A primeira, que começa em 2025-01-01, não é consertada.
 - Histórico de produtos e datas: são criados uma vez, na preparação.
 - Volume: o laboratório prova comportamento, não velocidade. Nenhum tempo é publicado.
 

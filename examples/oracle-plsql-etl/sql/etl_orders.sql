@@ -51,19 +51,26 @@ CREATE OR REPLACE PACKAGE BODY etl_orders AS
                customer_name, country_code
         FROM stg_customer
         WHERE batch_id = p_batch_id
-      ), ranked AS (
+      ), checked AS (
         SELECT p.*, co.country_name, co.region,
-               ROW_NUMBER() OVER (PARTITION BY p.customer_id ORDER BY p.row_no) AS rn
+               CASE
+                 WHEN p.customer_id IS NULL THEN 'customer id is not a number'
+                 WHEN p.customer_id <> TRUNC(p.customer_id) OR p.customer_id NOT BETWEEN 1 AND 99999999
+                   THEN 'customer id is not a whole number of up to 8 digits'
+                 WHEN p.customer_name IS NULL THEN 'customer name is missing'
+                 WHEN LENGTHB(p.customer_name) > 30 THEN 'customer name is longer than 30 bytes'
+                 WHEN co.country_code IS NULL THEN 'unknown country code'
+               END AS reason
         FROM parsed p
         LEFT JOIN ref_country co ON co.country_code = p.country_code
+      ), ranked AS (
+        -- among rows of the same customer, a valid one comes first
+        SELECT c.*, ROW_NUMBER() OVER (PARTITION BY customer_id
+                                       ORDER BY NVL2(reason, 1, 0), row_no) AS rn
+        FROM checked c
       )
       SELECT r.row_no, r.customer_id, r.customer_name, r.country_name, r.region,
-             CASE
-               WHEN r.customer_id IS NULL   THEN 'customer id is not a number'
-               WHEN r.customer_name IS NULL THEN 'customer name is missing'
-               WHEN r.country_name IS NULL  THEN 'unknown country code'
-               WHEN r.rn > 1                THEN 'duplicate customer in the batch'
-             END AS reason,
+             NVL(r.reason, CASE WHEN r.rn > 1 THEN 'duplicate customer in the batch' END) AS reason,
              CASE
                WHEN d.customer_key IS NULL THEN 'N'
                -- DECODE treats two NULLs as equal
@@ -158,10 +165,13 @@ CREATE OR REPLACE PACKAGE BODY etl_orders AS
                d.date_key, c.customer_key, pr.product_key,
                CASE
                  WHEN p.order_id IS NULL OR p.line_no IS NULL THEN 'order id or line number is not a number'
+                 -- the fact columns would round these without an error
+                 WHEN p.order_id <> TRUNC(p.order_id) OR p.line_no <> TRUNC(p.line_no)
+                   THEN 'order id or line number is not a whole number'
                  WHEN p.order_date IS NULL THEN 'order date is not YYYY-MM-DD'
                  WHEN p.quantity IS NULL OR p.quantity <= 0 OR p.quantity <> TRUNC(p.quantity)
                    THEN 'quantity is not a positive whole number'
-                 WHEN p.unit_price IS NULL OR p.unit_price < 0 THEN 'unit price is not a valid amount'
+                 WHEN p.unit_price IS NULL OR p.unit_price < 0 OR p.unit_price <> ROUND(p.unit_price, 2) THEN 'unit price is not a valid amount'
                  WHEN d.date_key IS NULL THEN 'date outside the date dimension'
                  WHEN c.customer_key IS NULL THEN 'unknown customer'
                  WHEN pr.product_key IS NULL THEN 'unknown product'

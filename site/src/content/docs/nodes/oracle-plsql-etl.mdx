@@ -182,7 +182,7 @@ The constraint exists only to break the load: it refuses the new version of a cu
 The failure is still recorded, because `log_failure` is an autonomous transaction: [if the main transaction rolls back, nested transactions roll back, but autonomous transactions do not.](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/autonomous-transactions.html) Without it, the `ROLLBACK` would erase the log entry too. Then `RAISE` hands the error to whoever called, so a scheduler sees the failure.
 
 <details>
-<summary>Check your understanding: What if `load_batch` committed after every 1,000 rows?</summary>
+<summary>Check your understanding: In a larger batch, what if `load_batch` committed after every 1,000 rows?</summary>
 
 The closed versions and part of the data would stay, and you would have to work out by hand what had been loaded.
 
@@ -209,7 +209,7 @@ The two kinds of reject come from different places:
 
 Line 5210 belongs to customer 10051, whose own row was rejected, so it is rejected too. A rejected change of an existing customer leaves the current version in place, and their orders still load.
 
-The fact is written with `MERGE`, which inserts or updates by `(order_id, line_no)`. A repeated key must be handled before it: [You cannot update the same row of the target table multiple times in the same MERGE statement.](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/MERGE.html)
+The fact is written with `MERGE`, which inserts or updates by `(order_id, line_no)`. The load rejects a repeated key in the query, before that. `FORALL` runs one `MERGE` per row, so a repeat would raise no error: the later row would silently overwrite the earlier one. A single set-based `MERGE` would refuse it: [You cannot update the same row of the target table multiple times in the same MERGE statement.](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/MERGE.html)
 
 <details>
 <summary>Check your understanding: Why is a rejected row kept in a table and not just printed?</summary>
@@ -313,6 +313,7 @@ When one statement does the whole load and the Oracle error message is a good en
 - Two sessions loading at the same time: nothing prevents it. A real job would lock or schedule.
 - Rows deleted at the source: a batch only carries what arrived.
 - A change that arrives late with an older effective date: the older batch is refused, not inserted into the history.
+- Correcting a customer's first version: loading the fixed row creates a new version from the batch date. The first one, which starts on 2025-01-01, is not repaired.
 - History of products and dates: they are built once, at setup.
 - Volume: the lab proves behavior, not speed. No timings are published.
 
