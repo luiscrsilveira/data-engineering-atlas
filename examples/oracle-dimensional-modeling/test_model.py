@@ -89,3 +89,64 @@ def test_freight_inflates_after_joining_items(cur):
     joined = value(cur, """SELECT SUM(o.freight) FROM src_order o
                            JOIN src_order_item i ON i.order_id = o.order_id""")
     assert joined > once
+
+
+# The tests below change the model (a customer moves), so they stay at the end of the file.
+
+HISTORY = """
+SELECT c.region, SUM(f.amount)
+FROM fact_sales f
+JOIN dim_date d     ON d.date_key = f.date_key
+JOIN dim_customer c ON c.customer_key = f.customer_key
+WHERE d.year IN (2025, 2026)
+GROUP BY c.region
+ORDER BY 1"""
+
+
+@pytest.fixture(scope="module")
+def changed(cur):
+    """Applies the SCD type 2 change once and returns the revenue by region from before it."""
+    before = rows(cur, HISTORY)
+    atlas.run_script(cur, "scd2.sql")
+    return before
+
+
+def test_one_current_version_per_customer(cur, changed):
+    assert value(cur, """SELECT COUNT(*) FROM
+                         (SELECT customer_id FROM dim_customer GROUP BY customer_id
+                          HAVING COUNT(CASE is_current WHEN 'Y' THEN 1 END) <> 1)""") == 0
+    assert value(cur, "SELECT COUNT(*) FROM dim_customer WHERE customer_id = 42") == 2
+
+
+def test_validity_ranges_do_not_overlap(cur, changed):
+    assert value(cur, """SELECT COUNT(*) FROM dim_customer a JOIN dim_customer b
+                         ON b.customer_id = a.customer_id AND b.customer_key > a.customer_key
+                         AND a.valid_from < b.valid_to AND b.valid_from < a.valid_to""") == 0
+
+
+def test_each_sale_points_to_the_version_valid_on_its_date(cur, changed):
+    assert value(cur, """SELECT COUNT(*) FROM fact_sales f
+                         JOIN dim_date d     ON d.date_key = f.date_key
+                         JOIN dim_customer c ON c.customer_key = f.customer_key
+                         WHERE d.full_date < c.valid_from OR d.full_date >= c.valid_to""") == 0
+
+
+def test_sale_on_change_date_uses_new_version(cur, changed):
+    assert rows(cur, """SELECT DISTINCT date_key, customer_key FROM fact_sales
+                        WHERE order_id = 500001""") == [(20270101, 100001)]
+
+
+def test_star_history_is_unchanged(cur, changed):
+    assert rows(cur, HISTORY) == changed
+
+
+def test_source_query_rewrites_history(cur, changed):
+    moved = rows(cur, """SELECT co.region, SUM(i.quantity * i.unit_price)
+                         FROM src_order_item i
+                         JOIN src_order o     ON o.order_id = i.order_id
+                         JOIN src_customer cu ON cu.customer_id = o.customer_id
+                         JOIN src_country co  ON co.country_code = cu.country_code
+                         WHERE cu.customer_id = 42 AND o.order_date < DATE '2027-01-01'
+                         GROUP BY co.region""")
+    assert [region for region, _ in moved] == ["EMEA"]
+    assert moved[0][1] > 0
