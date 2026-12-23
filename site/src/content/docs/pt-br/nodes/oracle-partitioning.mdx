@@ -1,0 +1,90 @@
+---
+title: Partitioning e indexação
+description: Composite partitioning, índices local e global e partition exchange no Oracle Database.
+---
+import { Badge, Code } from '@astrojs/starlight/components';
+import schema from '../../../../../../examples/oracle-partitioning/sql/schema.sql?raw';
+import indexes from '../../../../../../examples/oracle-partitioning/sql/indexes.sql?raw';
+import exchange from '../../../../../../examples/oracle-partitioning/sql/exchange.sql?raw';
+import tests from '../../../../../../examples/oracle-partitioning/test_partitioning.py?raw';
+import Evidence from '../../../../../../examples/oracle-partitioning/evidence/output.md';
+
+<Badge text="tested" variant="success" /> Oracle Database 26ai Free · dados: dados abertos do TSE (CC BY),
+votos por seção eleitoral, estados AC, AP e RR, 2018 e 2022.
+
+Código, testes e saída registrada: [`examples/oracle-partitioning`](https://github.com/luiscrsilveira/data-engineering-atlas/tree/main/examples/oracle-partitioning).
+
+## Problema
+
+Uma fact table que cresce a cada carga é consultada por período e região, mas um full scan lê
+tudo, e apagar ou recarregar uma fatia linha a linha gera muito redo e undo.
+
+## Quando usar
+
+- Consultas e cargas seguem uma chave clara (data, região, ano da eleição).
+- Dados antigos são arquivados ou descartados em fatias inteiras.
+- As cargas podem ser preparadas à parte e trocadas de uma vez.
+
+## Quando não usar
+
+- Tabelas pequenas: a execução com a amostra deste exemplo não mostra ganho.
+- Consultas que não filtram pela partition key podem ficar mais lentas, principalmente com índices locais.
+- Partitioning é uma opção paga no Enterprise Edition. Verifique a sua licença.
+
+## Desenho
+
+```text
+vote_section
+├── p2018  (RANGE election_year)
+│   ├── ac   (LIST state)
+│   ├── ap
+│   └── rr
+└── p2022
+    ├── ac   <- year 2022 + AC lê apenas este
+    ├── ap
+    └── rr
+```
+
+## Código
+
+<Code code={schema} lang="sql" title="schema.sql" />
+<Code code={indexes} lang="sql" title="indexes.sql" />
+
+### Índices local e global
+
+| | Local | Global |
+|---|---|---|
+| Estrutura | um segmento por subpartition | uma única B-tree para a tabela |
+| Após `TRUNCATE` sem index maintenance | continua usable | fica `UNUSABLE` |
+| Uso típico | consultas que filtram pela partition key | buscas que atravessam partições |
+
+### Partition exchange
+
+<Code code={exchange} lang="sql" title="exchange.sql" />
+
+## Como executar
+
+Requer Docker e [uv](https://docs.astral.sh/uv/).
+
+```bash
+cd examples/oracle-partitioning
+./run.sh          # sample data
+./run.sh --full   # downloads about 40 MB from TSE
+```
+
+<Code code={tests} lang="python" title="test_partitioning.py" />
+
+## Evidência
+
+Saída de `./run.sh --full`. As colunas de tempo foram removidas de propósito.
+
+A comparação isola o partition pruning: as duas consultas são forçadas a fazer full scan com o
+hint `full(v)`, sobre as mesmas linhas. Sem o hint, o optimizer poderia escolher um índice, o que
+mediria outra coisa.
+
+<Evidence />
+
+## Referências
+
+- [Oracle Database VLDB and Partitioning Guide](https://docs.oracle.com/en/database/oracle/oracle-database/19/vldbg/)
+- [Portal de dados abertos do TSE](https://dadosabertos.tse.jus.br/)

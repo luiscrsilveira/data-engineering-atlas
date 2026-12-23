@@ -7,9 +7,14 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Data Engineering Atlas',
+      defaultLocale: 'root',
+      locales: {
+        root: { label: 'English', lang: 'en' },
+        'pt-br': { label: 'Português (Brasil)', lang: 'pt-BR' },
+      },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/luiscrsilveira/data-engineering-atlas' }],
       sidebar: [
-        { label: 'Map', link: '/' },
+        { label: 'Map', translations: { 'pt-BR': 'Mapa' }, link: '/' },
         { label: 'Oracle Database', items: ['nodes/oracle-partitioning'] },
       ],
     }),

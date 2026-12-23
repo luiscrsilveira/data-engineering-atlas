@@ -1,0 +1,74 @@
+---
+interface Props { lang: 'en' | 'pt' }
+
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parse } from 'yaml';
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+
+type Node = string | { title: string; pt?: string; page?: string; seal?: string };
+const map: { branch: string; pt?: string; nodes: Node[] }[] = parse(readFileSync(resolve('../map.yaml'), 'utf-8'));
+const { lang } = Astro.props;
+const root = import.meta.env.BASE_URL.replace(/\/$/, '');
+const base = lang === 'pt' ? `${root}/pt-br` : root;
+const text = {
+  en: {
+    intro: 'Data engineering techniques, on premises and in the cloud, with runnable code and evidence.',
+    tested: 'passes in CI', lab: 'run by hand, output recorded', reference: 'described only', planned: 'dashed: planned',
+  },
+  pt: {
+    intro: 'Técnicas de data engineering, on-premises e em cloud, com código executável e evidências.',
+    tested: 'passa no CI', lab: 'executado manualmente, com a saída registrada', reference: 'apenas descrito', planned: 'tracejado: planejado',
+  },
+}[lang];
+---
+
+<StarlightPage frontmatter={{ title: 'Data Engineering Atlas', template: 'splash' }}>
+  <p>{text.intro}</p>
+  <p class="legend">
+    <span class="seal">tested</span> {text.tested} · <span class="seal">lab-verified</span> {text.lab} ·
+    <span class="seal">reference</span> {text.reference} · {text.planned}
+  </p>
+  <ol class="spine not-content">
+    {map.map(({ branch, pt, nodes }) => (
+      <li>
+        <h2>{lang === 'pt' ? (pt ?? branch) : branch}</h2>
+        <ul>
+          {nodes.map((raw) => {
+            const node = typeof raw === 'string' ? { title: raw } : raw;
+            const title = lang === 'pt' ? (node.pt ?? node.title) : node.title;
+            return node.page ? (
+              <li class="ready">
+                <a href={`${base}/${node.page}/`}>{title}<span class="seal">{node.seal}</span></a>
+              </li>
+            ) : (
+              <li class="planned" title={lang === 'pt' ? 'planejado' : 'planned'}>{title}</li>
+            );
+          })}
+        </ul>
+      </li>
+    ))}
+  </ol>
+</StarlightPage>
+
+<style>
+  .legend { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); }
+  .spine { list-style: none; padding: 0; margin: 2rem auto; max-width: 60rem; position: relative; }
+  .spine::before { content: ''; position: absolute; left: 0.5rem; top: 0; bottom: 0; width: 3px;
+    background: var(--sl-color-accent); }
+  .spine > li { position: relative; display: grid; grid-template-columns: 13rem 1fr; gap: 1rem;
+    padding: 0 0 2rem 2rem; }
+  .spine > li::before { content: ''; position: absolute; left: 0.05rem; top: 0.45rem; width: 1rem;
+    height: 1rem; border-radius: 50%; background: var(--sl-color-accent); }
+  h2 { margin: 0; font-size: var(--sl-text-lg); color: var(--sl-color-white); }
+  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.5rem;
+    align-content: flex-start; }
+  ul li { border: 2px solid var(--sl-color-gray-5); border-radius: 0.4rem; font-size: var(--sl-text-sm); }
+  ul li.planned { border-style: dashed; padding: 0.35rem 0.7rem; color: var(--sl-color-gray-3); }
+  ul li.ready { border-color: var(--sl-color-accent); }
+  .ready a { display: block; padding: 0.35rem 0.7rem; color: var(--sl-color-white); text-decoration: none; }
+  .ready a:hover { background: var(--sl-color-accent-low); }
+  .seal { display: inline-block; margin-left: 0.4rem; padding: 0 0.4rem; border-radius: 1rem;
+    font-size: var(--sl-text-xs); background: var(--sl-color-accent-low); color: var(--sl-color-accent-high); }
+  @media (max-width: 50rem) { .spine > li { grid-template-columns: 1fr; gap: 0.5rem; } }
+</style>
