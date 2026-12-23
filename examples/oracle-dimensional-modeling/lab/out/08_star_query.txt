@@ -43,16 +43,16 @@ Plan hash value: 2137928277
 ------------------------------------------------------------------------------------
 | Id  | Operation              | Name         | Starts | E-Rows | A-Rows | Buffers |
 ------------------------------------------------------------------------------------
-|   0 | SELECT STATEMENT       |              |      1 |        |     24 |   12298 |
-|   1 |  SORT GROUP BY         |              |      1 |     17 |     24 |   12298 |
-|*  2 |   HASH JOIN            |              |      1 |   1000K|   1000K|   12298 |
+|   0 | SELECT STATEMENT       |              |      1 |        |     24 |   12325 |
+|   1 |  SORT GROUP BY         |              |      1 |     17 |     24 |   12325 |
+|*  2 |   HASH JOIN            |              |      1 |   1000K|   1000K|   12325 |
 |   3 |    TABLE ACCESS FULL   | DIM_PRODUCT  |      1 |   1000 |   1000 |      15 |
-|*  4 |    HASH JOIN           |              |      1 |   1000K|   1000K|   12283 |
+|*  4 |    HASH JOIN           |              |      1 |   1000K|   1000K|   12310 |
 |   5 |     TABLE ACCESS FULL  | DIM_CUSTOMER |      1 |    100K|    100K|     878 |
-|*  6 |     HASH JOIN          |              |      1 |   1000K|   1000K|   11405 |
+|*  6 |     HASH JOIN          |              |      1 |   1000K|   1000K|   11432 |
 |   7 |      VIEW              | VW_GBF_17    |      1 |    365 |    365 |      15 |
 |*  8 |       TABLE ACCESS FULL| DIM_DATE     |      1 |    365 |    365 |      15 |
-|   9 |      TABLE ACCESS FULL | FACT_SALES   |      1 |   2000K|   2000K|   11390 |
+|   9 |      TABLE ACCESS FULL | FACT_SALES   |      1 |   2000K|   2000K|   11417 |
 ------------------------------------------------------------------------------------
 
 Predicate Information (identified by operation id):
