@@ -1,0 +1,3 @@
+-- lets the example user read execution statistics (DBMS_XPLAN.DISPLAY_CURSOR)
+ALTER SESSION SET CONTAINER = FREEPDB1;
+GRANT SELECT_CATALOG_ROLE TO atlas;
