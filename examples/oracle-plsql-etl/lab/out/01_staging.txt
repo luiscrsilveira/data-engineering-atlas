@@ -1,0 +1,62 @@
+8 rows created.
+
+1095 rows created.
+
+100 rows created.
+
+2 rows created.
+
+10000 rows created.
+
+100000 rows created.
+
+300 rows created.
+
+50 rows created.
+
+3 rows created.
+
+5000 rows created.
+
+200 rows created.
+
+2 rows created.
+
+8 rows created.
+
+Commit complete.
+
+  BATCH_ID  CUSTOMERS
+---------- ----------
+         1      10000
+         2        353
+
+2 rows selected.
+
+  BATCH_ID ORDER_LINES
+---------- -----------
+         1      100000
+         2        5210
+
+2 rows selected.
+
+    ROW_NO CUSTOMER_ID CUSTOMER_NAME    COUNTRY_CODE
+---------- ----------- ---------------- ------------
+       351 10051       Customer 10051   XX
+       352 10052                        US
+       353 ABC         Customer ABC     US
+
+3 rows selected.
+
+    ROW_NO ORDER_ID CUSTOMER_ID PRODUCT_ID ORDER_DATE QUANTITY
+---------- -------- ----------- ---------- ---------- --------
+      5203 40001    1           1          2026-13-45 1
+      5204 40002    1           1          2026-07-10 two
+      5205 40003    999999      1          2026-07-10 1
+      5206 40004    1           999        2026-07-10 1
+      5207 40005    1           1          2031-01-01 1
+      5208 25001    1           1          2026-07-10 1
+      5209 40006    1           1          2026-07-10 1000
+      5210 40007    10051       1          2026-07-10 1
+
+8 rows selected.

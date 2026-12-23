@@ -1,0 +1,29 @@
+FACT_ROWS              AMOUNT
+---------- -------------------
+    105002       80,173,349.60
+
+1 row selected.
+
+PL/SQL procedure successfully completed.
+
+ FACT_ROWS              AMOUNT
+---------- -------------------
+    105002       80,173,349.60
+
+1 row selected.
+
+SOURCE_TABLE    ROWS_READ ROWS_INSERTED ROWS_UPDATED ROWS_UNCHANGED ROWS_REJECTED
+-------------- ---------- ------------- ------------ -------------- -------------
+STG_CUSTOMER          353             0            0            350             3
+STG_ORDER_LINE       5210             0            0           5202             8
+
+2 rows selected.
+
+BEGIN etl_orders.load_batch(1); END;
+
+*
+ERROR at line 1:
+ORA-20001: a later batch is already loaded
+ORA-06512: at "ATLAS.ETL_ORDERS", line 282
+ORA-06512: at "ATLAS.ETL_ORDERS", line 271
+ORA-06512: at line 1

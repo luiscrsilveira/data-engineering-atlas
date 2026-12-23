@@ -1,0 +1,12 @@
+Package created.
+
+Package body created.
+
+No errors.
+
+OBJECT_NAME  OBJECT_TYPE             STATUS
+------------ ----------------------- -------
+ETL_ORDERS   PACKAGE                 VALID
+ETL_ORDERS   PACKAGE BODY            VALID
+
+2 rows selected.

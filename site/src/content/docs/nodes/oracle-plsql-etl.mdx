@@ -1,0 +1,335 @@
+---
+title: 'ETL in PL/SQL: a hands-on lab'
+description: 'Step-by-step lab for a junior DBA: a repeatable incremental load with bad data, BULK COLLECT, FORALL, MERGE, rejects, reconciliation and SCD type 2.'
+---
+
+import { Badge, Code } from '@astrojs/starlight/components';
+import schemaSql from '../../../../../examples/oracle-plsql-etl/sql/schema.sql?raw';
+import dataSql from '../../../../../examples/oracle-plsql-etl/sql/data.sql?raw';
+import pkgSql from '../../../../../examples/oracle-plsql-etl/sql/etl_orders.sql?raw';
+import s1 from '../../../../../examples/oracle-plsql-etl/lab/01_staging.sql?raw';
+import o1 from '../../../../../examples/oracle-plsql-etl/lab/out/01_staging.txt?raw';
+import s2 from '../../../../../examples/oracle-plsql-etl/lab/02_package.sql?raw';
+import o2 from '../../../../../examples/oracle-plsql-etl/lab/out/02_package.txt?raw';
+import s3 from '../../../../../examples/oracle-plsql-etl/lab/03_initial_load.sql?raw';
+import o3 from '../../../../../examples/oracle-plsql-etl/lab/out/03_initial_load.txt?raw';
+import s4 from '../../../../../examples/oracle-plsql-etl/lab/04_failure.sql?raw';
+import o4 from '../../../../../examples/oracle-plsql-etl/lab/out/04_failure.txt?raw';
+import s5 from '../../../../../examples/oracle-plsql-etl/lab/05_incremental_load.sql?raw';
+import o5 from '../../../../../examples/oracle-plsql-etl/lab/out/05_incremental_load.txt?raw';
+import s6 from '../../../../../examples/oracle-plsql-etl/lab/06_history.sql?raw';
+import o6 from '../../../../../examples/oracle-plsql-etl/lab/out/06_history.txt?raw';
+import s7 from '../../../../../examples/oracle-plsql-etl/lab/07_rerun.sql?raw';
+import o7 from '../../../../../examples/oracle-plsql-etl/lab/out/07_rerun.txt?raw';
+import s8 from '../../../../../examples/oracle-plsql-etl/lab/08_fix.sql?raw';
+import o8 from '../../../../../examples/oracle-plsql-etl/lab/out/08_fix.txt?raw';
+import s9 from '../../../../../examples/oracle-plsql-etl/lab/09_log_errors.sql?raw';
+import o9 from '../../../../../examples/oracle-plsql-etl/lab/out/09_log_errors.txt?raw';
+
+<Badge text="tested" variant="success" /> Oracle Database 26ai Free · e-commerce order lines with synthetic,
+deterministic data (100,000 in the initial load, 5,210 in the incremental batch).
+
+**Who it is for:** a junior DBA who knows basic SQL and has read the [dimensional modeling lab](../oracle-dimensional-modeling/).
+**At the end** you can write a load that rejects bad rows with a reason, accounts for every row it read,
+keeps history and can be run again without damage.
+
+**You need:** Docker with about 10 GB of free disk and 4 GB of memory. The automated check (`./run.sh`) also needs [uv](https://docs.astral.sh/uv/).
+
+Every script and output below was produced by running the lab, and CI repeats it. Quotations point to the
+Oracle Database 26ai documentation.
+
+```text
+                        etl_orders.load_batch(n)
+stg_customer   ──┐   classify ─ BULK COLLECT ─ FORALL   ┌──> dim_customer  (SCD type 2)
+                 ├────────────────────────────────────> ├──> fact_sales    (MERGE)
+stg_order_line ──┘                                      ├──> etl_reject    (one reason per bad row)
+                                                        └──> etl_run       (counts, failures)
+```
+
+## Terms you need
+
+| Term | Meaning |
+|---|---|
+| staging | tables that receive the data as it arrived, before any rule |
+| batch | one delivery of data, loaded as a unit |
+| reject | a row the load refused, kept with its reason |
+| reconciliation | proving that every row read is accounted for |
+| idempotent | running it again gives the same result |
+| SCD type 2 | a new dimension row for each change, so the past is preserved |
+
+## Start the lab
+
+```bash
+git clone https://github.com/luiscrsilveira/data-engineering-atlas.git
+cd data-engineering-atlas/examples/oracle-plsql-etl
+[ -f .env ] || echo "ORACLE_PASSWORD=A$(openssl rand -hex 12)" > .env
+docker compose up -d --wait
+docker compose exec db bash -c 'sqlplus "atlas/$APP_USER_PASSWORD@localhost/FREEPDB1"'
+```
+
+```sql
+SQL> @/lab/setup.sql
+```
+
+The last command opens SQL*Plus. Run each step with `@/lab/<script>`, **in order**: each one depends on
+the state the previous one left. To start over, run step 1, which drops and recreates everything.
+
+## Step 1. Receive the data
+
+**Goal:** Create the tables, generate two batches and look at the bad rows.
+
+Run `@/lab/01_staging.sql`:
+
+<Code code={s1} lang="sql" title="01_staging.sql" />
+
+<details>
+<summary>schema.sql</summary>
+
+<Code code={schemaSql} lang="sql" title="schema.sql" />
+
+</details>
+
+<details>
+<summary>data.sql</summary>
+
+<Code code={dataSql} lang="sql" title="data.sql" />
+
+</details>
+
+Output of the lab run:
+
+<Code code={o1} lang="text" />
+
+Staging accepted a country `XX`, a date `2026-13-45` and a quantity `two`. That is intended: its columns are text with no rule about their content, so a bad value gets in and can be reported. A typed column would refuse the row at the door, and nobody would know which rows never arrived. Batch 1 is the initial load; batch 2 brings new, changed, repeated and broken rows.
+
+<details>
+<summary>Check your understanding: Why are all staging columns `VARCHAR2`?</summary>
+
+So that any value can arrive and the load can reject it with a reason.
+
+</details>
+
+## Step 2. Compile the package
+
+**Goal:** Install `etl_orders` and check that it is valid.
+
+Run `@/lab/02_package.sql`:
+
+<Code code={s2} lang="sql" title="02_package.sql" />
+
+<details>
+<summary>etl_orders.sql</summary>
+
+<Code code={pkgSql} lang="sql" title="etl_orders.sql" />
+
+</details>
+
+Output of the lab run:
+
+<Code code={o2} lang="text" />
+
+A package keeps the load in one place: [Packages let you encapsulate logically related types, variables, constants, subprograms, cursors, and exceptions in named PL/SQL modules.](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/reasons-use-packages.html) Only `load_batch` is public; the rest is hidden in the body. A package with a compilation error is still created, so look at `SHOW ERRORS` and at `status` before you call it.
+
+Open the file and follow one batch:
+
+1. A query converts each text value with `DEFAULT NULL ON CONVERSION ERROR` and writes the first broken rule in `reason`.
+2. `BULK COLLECT ... LIMIT` brings 1,000 classified rows at a time: [Bulk SQL minimizes the performance overhead of the communication between PL/SQL and SQL.](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/bulk-sql-and-bulk-binding.html) [To limit the number of rows and the collection size, use the LIMIT clause.](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/bulk-sql-and-bulk-binding.html)
+3. `FORALL` writes the rejects, the new customer versions and the fact.
+4. There is one `COMMIT`, at the end of `load_batch`.
+
+<details>
+<summary>Check your understanding: What happens without `LIMIT`?</summary>
+
+The whole result goes into one collection in the session memory (PGA), which grows with the batch.
+
+</details>
+
+## Step 3. Initial load
+
+**Goal:** Load batch 1 and read the run log.
+
+Run `@/lab/03_initial_load.sql`:
+
+<Code code={s3} lang="sql" title="03_initial_load.sql" />
+
+Output of the lab run:
+
+<Code code={o3} lang="text" />
+
+`etl_run` has one row per source: read = inserted + updated + unchanged + rejected. Here everything is new. Customers are loaded before order lines, because each line needs the key of a customer version. A customer's first version starts on 2025-01-01, so any order of theirs finds it.
+
+<details>
+<summary>Check your understanding: Why are dimensions loaded before facts?</summary>
+
+The fact stores the surrogate key of the dimension, which only exists after the dimension row is inserted.
+
+</details>
+
+## Step 4. A failure in the middle
+
+**Goal:** Make batch 2 fail halfway and see what is left behind.
+
+Run `@/lab/04_failure.sql`:
+
+<Code code={s4} lang="sql" title="04_failure.sql" />
+
+Output of the lab run:
+
+<Code code={o4} lang="text" />
+
+The constraint exists only to break the load: it refuses the new version of a customer who moves to AMER, after the old version was already closed. The result is 10,000 versions and none closed: `load_batch` rolled back everything it had done.
+
+The failure is still recorded, because `log_failure` is an autonomous transaction: [if the main transaction rolls back, nested transactions roll back, but autonomous transactions do not.](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/autonomous-transactions.html) Without it, the `ROLLBACK` would erase the log entry too. Then `RAISE` hands the error to whoever called, so a scheduler sees the failure.
+
+<details>
+<summary>Check your understanding: What if `load_batch` committed after every 1,000 rows?</summary>
+
+The closed versions and part of the data would stay, and you would have to work out by hand what had been loaded.
+
+</details>
+
+## Step 5. Incremental load
+
+**Goal:** Load batch 2, with its changes and its bad rows.
+
+Run `@/lab/05_incremental_load.sql`:
+
+<Code code={s5} lang="sql" title="05_incremental_load.sql" />
+
+Output of the lab run:
+
+<Code code={o5} lang="text" />
+
+Every row read is accounted for. Customers: 353 = 250 inserted (200 new versions and 50 new customers) + 100 unchanged + 3 rejected. Order lines: 5,210 = 5,002 inserted + 100 updated + 100 unchanged + 8 rejected.
+
+The two kinds of reject come from different places:
+
+- Rules the load checks in the query: bad date or number, unknown customer or product, repeated `(order_id, line_no)`.
+- Rows that pass the rules and that the database refuses: quantity `1000` does not fit `NUMBER(3)`. `FORALL ... SAVE EXCEPTIONS` keeps going: [When a DML statement fails, PL/SQL does not raise an exception; instead, it saves information about the failure.](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/bulk-sql-and-bulk-binding.html) The package then reads `SQL%BULK_EXCEPTIONS` and stores each one as a reject. `SQLERRM` returns the message without the value, hence the gap in `value  greater than`.
+
+Line 5210 belongs to customer 10051, whose own row was rejected, so it is rejected too. A rejected change of an existing customer leaves the current version in place, and their orders still load.
+
+The fact is written with `MERGE`, which inserts or updates by `(order_id, line_no)`. A repeated key must be handled before it: [You cannot update the same row of the target table multiple times in the same MERGE statement.](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/MERGE.html)
+
+<details>
+<summary>Check your understanding: Why is a rejected row kept in a table and not just printed?</summary>
+
+So that someone can count it, fix it at the source and prove later that it was loaded.
+
+</details>
+
+## Step 6. Check the history
+
+**Goal:** Confirm that the move of customer 1 did not rewrite the past.
+
+Run `@/lab/06_history.sql`:
+
+<Code code={s6} lang="sql" title="06_history.sql" />
+
+Output of the lab run:
+
+<Code code={o6} lang="text" />
+
+The old version ends on 2026-08-01 and the new one starts that day; `valid_to` is not part of the period. The order of 07-31 points to the United States and the one of 08-01 to Portugal. The effective date is the date of the batch, never `SYSDATE`: loading the same batch a week later gives the same result.
+
+The change takes two statements, `UPDATE` to close and `INSERT` to add, because one `MERGE` cannot update the old row and also insert a new one for the same source row. The key is an identity column; its value depends on how many rows were inserted before, not on the customer.
+
+<details>
+<summary>Check your understanding: Which version does an order of July 2026, arriving in September, point to?</summary>
+
+The United States one: the lookup uses the order date, not the load date.
+
+</details>
+
+## Step 7. Run it again
+
+**Goal:** Load batch 2 a second time, then try an older batch.
+
+Run `@/lab/07_rerun.sql`:
+
+<Code code={s7} lang="sql" title="07_rerun.sql" />
+
+Output of the lab run:
+
+<Code code={o7} lang="text" />
+
+Same number of fact rows, same amount: 0 inserted, 0 updated. The load compares each row with what is already there and only writes the differences, and it replaces the rejects of the batch instead of adding to them. That makes it safe to run again after a doubt or a crash.
+
+Batch 1 is refused with `ORA-20001`: it holds the old country of customer 1 and the old quantities, and loading it would put them back.
+
+<details>
+<summary>Check your understanding: Why does rerunning not create a third version of customer 1?</summary>
+
+The staged values are equal to the current version, so the row counts as unchanged.
+
+</details>
+
+## Step 8. Fix a rejected row
+
+**Goal:** Correct the quantity `two` and load the batch again.
+
+Run `@/lab/08_fix.sql`:
+
+<Code code={s8} lang="sql" title="08_fix.sql" />
+
+Output of the lab run:
+
+<Code code={o8} lang="text" />
+
+1 inserted, 5,202 unchanged, 7 rejected: the fixed row left the reject table by itself. Editing staging is for the lab; in production the source sends the correction. A fix for a batch older than the last one loaded has to come in a new batch.
+
+<details>
+<summary>Check your understanding: Why is it enough to run the whole batch again?</summary>
+
+Because the load is idempotent: rows already loaded count as unchanged.
+
+</details>
+
+## Step 9. The built-in alternative: LOG ERRORS
+
+**Goal:** See DML error logging in a single SQL statement, on a scratch table.
+
+Run `@/lab/09_log_errors.sql`:
+
+<Code code={s9} lang="sql" title="09_log_errors.sql" />
+
+Output of the lab run:
+
+<Code code={o9} lang="text" />
+
+With `LOG ERRORS` the statement inserts the good rows and writes the bad one to the error table, with no PL/SQL. After the `ROLLBACK` the target is empty and the error row is still there, which is what the lab observed. So a rerun adds to the error table, and you must clean it or tag each run.
+
+It does not catch everything. [The following conditions cause the statement to fail and roll back without invoking the error logging capability:](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/INSERT.html) [Any update operation UPDATE or MERGE that raises a unique constraint or index violation.](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/INSERT.html) The package keeps its own reject table because it needs a business reason, one row per staging row and a result that follows the transaction.
+
+<details>
+<summary>Check your understanding: When is `LOG ERRORS` enough?</summary>
+
+When one statement does the whole load and the Oracle error message is a good enough reason.
+
+</details>
+
+## What this load does not do
+
+- Two sessions loading at the same time: nothing prevents it. A real job would lock or schedule.
+- Rows deleted at the source: a batch only carries what arrived.
+- A change that arrives late with an older effective date: the older batch is refused, not inserted into the history.
+- History of products and dates: they are built once, at setup.
+- Volume: the lab proves behavior, not speed. No timings are published.
+
+## Clean up
+
+```bash
+docker compose down -v
+```
+
+## Automated check
+
+`./run.sh` creates the data, runs [the tests](https://github.com/luiscrsilveira/data-engineering-atlas/blob/main/examples/oracle-plsql-etl/test_etl.py)
+and replays the nine steps, failing if a test does not pass or a step raises an error that is not part of the lesson.
+
+## References
+
+- [PL/SQL Language Reference: bulk SQL and bulk binding](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/bulk-sql-and-bulk-binding.html)
+- [PL/SQL Language Reference: autonomous transactions](https://docs.oracle.com/en/database/oracle/oracle-database/26/lnpls/autonomous-transactions.html)
+- [SQL Language Reference: MERGE](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/MERGE.html)
+- [SQL Language Reference: INSERT, error logging](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/INSERT.html)

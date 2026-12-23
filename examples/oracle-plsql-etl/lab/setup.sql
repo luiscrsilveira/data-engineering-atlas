@@ -1,0 +1,20 @@
+-- readable column widths for the lab
+SET LINESIZE 130 PAGESIZE 100 TAB OFF SERVEROUTPUT ON
+SET FEEDBACK OFF
+ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD';
+SET FEEDBACK ON
+COLUMN source_table  FORMAT A14
+COLUMN status        FORMAT A7
+COLUMN message       FORMAT A80
+COLUMN reason        FORMAT A60
+COLUMN object_name   FORMAT A12
+COLUMN customer_id   FORMAT A11
+COLUMN customer_name FORMAT A16
+COLUMN country_name  FORMAT A16
+COLUMN country_code  FORMAT A12
+COLUMN order_id      FORMAT A8
+COLUMN quantity      FORMAT A8
+COLUMN order_date    FORMAT A10
+COLUMN product_id    FORMAT A10
+COLUMN amount        FORMAT 999,999,999,990.00
+COLUMN ora_err_mesg$ FORMAT A80

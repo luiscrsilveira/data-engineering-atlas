@@ -1,0 +1,14 @@
+PL/SQL procedure successfully completed.
+
+SOURCE_TABLE   STATUS   ROWS_READ ROWS_INSERTED ROWS_UPDATED ROWS_UNCHANGED ROWS_REJECTED
+-------------- ------- ---------- ------------- ------------ -------------- -------------
+STG_CUSTOMER   SUCCESS      10000         10000            0              0             0
+STG_ORDER_LINE SUCCESS     100000        100000            0              0             0
+
+2 rows selected.
+
+ FACT_ROWS              AMOUNT
+---------- -------------------
+    100000       76,340,530.24
+
+1 row selected.

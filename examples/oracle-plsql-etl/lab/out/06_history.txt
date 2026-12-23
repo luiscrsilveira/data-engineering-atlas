@@ -1,0 +1,13 @@
+CUSTOMER_KEY COUNTRY_NAME     VALID_FROM VALID_TO   I
+------------ ---------------- ---------- ---------- -
+           1 United States    2025-01-01 2026-08-01 N
+       10004 Portugal         2026-08-01 9999-12-31 Y
+
+2 rows selected.
+
+  ORDER_NO FULL_DATE  CUSTOMER_KEY COUNTRY_NAME
+---------- ---------- ------------ ----------------
+     30001 2026-07-31            1 United States
+     30002 2026-08-01        10004 Portugal
+
+2 rows selected.

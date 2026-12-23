@@ -1,0 +1,12 @@
+1 row updated.
+
+Commit complete.
+
+PL/SQL procedure successfully completed.
+
+SOURCE_TABLE    ROWS_READ ROWS_INSERTED ROWS_UPDATED ROWS_UNCHANGED ROWS_REJECTED
+-------------- ---------- ------------- ------------ -------------- -------------
+STG_CUSTOMER          353             0            0            350             3
+STG_ORDER_LINE       5210             1            0           5202             7
+
+2 rows selected.

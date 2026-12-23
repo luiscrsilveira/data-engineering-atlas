@@ -1,0 +1,26 @@
+PL/SQL procedure successfully completed.
+
+SOURCE_TABLE   STATUS   ROWS_READ ROWS_INSERTED ROWS_UPDATED ROWS_UNCHANGED ROWS_REJECTED
+-------------- ------- ---------- ------------- ------------ -------------- -------------
+STG_CUSTOMER   SUCCESS        353           250            0            100             3
+STG_ORDER_LINE SUCCESS       5210          5002          100            100             8
+
+2 rows selected.
+
+SOURCE_TABLE       ROW_NO REASON
+-------------- ---------- ------------------------------------------------------------
+STG_CUSTOMER          351 unknown country code
+STG_CUSTOMER          352 customer name is missing
+STG_CUSTOMER          353 customer id is not a number
+STG_ORDER_LINE       5203 order date is not YYYY-MM-DD
+STG_ORDER_LINE       5204 quantity is not a positive whole number
+STG_ORDER_LINE       5205 unknown customer
+STG_ORDER_LINE       5206 unknown product
+STG_ORDER_LINE       5207 date outside the date dimension
+STG_ORDER_LINE       5208 duplicate order line in the batch
+STG_ORDER_LINE       5209 ORA-01438: value  greater than specified precision  for colu
+                          mn
+
+STG_ORDER_LINE       5210 unknown customer
+
+11 rows selected.

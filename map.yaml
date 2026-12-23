@@ -15,7 +15,7 @@
     - Materialized views
 - branch: Oracle for data
   pt: "Oracle para dados"
-  nodes: [PL/SQL ETL, Oracle Data Integrator, Oracle Warehouse Builder, Change data capture]
+  nodes: [{ title: PL/SQL ETL, pt: ETL em PL/SQL, page: nodes/oracle-plsql-etl, seal: tested }, Oracle Data Integrator, Oracle Warehouse Builder, Change data capture]
 - branch: Oracle HA and replication
   pt: "Oracle HA e replicação"
   nodes: [ETL reads on a standby, Snapshot standby for load tests, RAC services and parallel loads, GoldenGate to the warehouse, GoldenGate to Bronze]

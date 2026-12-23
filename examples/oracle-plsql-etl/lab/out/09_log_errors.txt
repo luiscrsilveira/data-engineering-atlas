@@ -1,0 +1,22 @@
+Table created.
+
+PL/SQL procedure successfully completed.
+
+2 rows created.
+
+Rollback complete.
+
+ROWS_IN_TABLE
+-------------
+            0
+
+1 row selected.
+
+ORA_ERR_TAG$
+----------------------------------------------------------------------------------------------------------------------------------
+ORDER_ID QUANTITY ORA_ERR_MESG$
+-------- -------- --------------------------------------------------------------------------------
+batch 2
+40006    1000     ORA-01438: value 1000 greater than specified precision (3, 0) for column
+
+1 row selected.

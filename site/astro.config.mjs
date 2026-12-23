@@ -16,6 +16,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Map', translations: { 'pt-BR': 'Mapa' }, link: '/' },
         { label: 'Modeling', translations: { 'pt-BR': 'Modelagem' }, items: ['nodes/oracle-dimensional-modeling'] },
+        { label: 'Oracle for data', translations: { 'pt-BR': 'Oracle para dados' }, items: ['nodes/oracle-plsql-etl'] },
         { label: 'Oracle Database', items: ['nodes/oracle-partitioning'] },
       ],
     }),
