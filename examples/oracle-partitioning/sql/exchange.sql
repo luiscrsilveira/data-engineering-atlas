@@ -1,4 +1,6 @@
--- reload one subpartition through a staging table (dictionary operation, no row movement)
+-- reload one subpartition through a staging table: the two data segments are swapped.
+-- WITH VALIDATION (the default) still reads the staging rows, and
+-- UPDATE GLOBAL INDEXES maintains the global index for them.
 CREATE TABLE vote_section_stage FOR EXCHANGE WITH TABLE vote_section;
 INSERT /*+ APPEND */ INTO vote_section_stage
   SELECT * FROM vote_section_heap WHERE election_year = 2022 AND state = 'AC';

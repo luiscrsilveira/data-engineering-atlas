@@ -55,3 +55,33 @@ def index_status(cur):
                    SELECT 'local ' || subpartition_name, status FROM user_ind_subpartitions
                    WHERE index_name = 'IX_SECTION_LOCAL' ORDER BY 1""")
     return dict(cur.fetchall())
+
+
+def redo_size(cur, statement):
+    """Bytes of redo this session generates while running the statement."""
+    query = ("SELECT m.value FROM v$mystat m JOIN v$statname n ON n.statistic# = m.statistic# "
+             "WHERE n.name = 'redo size'")
+    cur.execute(query)
+    before = cur.fetchone()[0]
+    cur.execute(statement)
+    cur.execute(query)
+    return cur.fetchone()[0] - before
+
+
+def delete_vs_truncate_redo(cur):
+    """Redo of removing 2022/AC row by row (rolled back) and by TRUNCATE (then reloaded)."""
+    delete = redo_size(cur, "DELETE FROM vote_section WHERE election_year = 2022 AND state = 'AC'")
+    cur.connection.rollback()
+    truncate = redo_size(cur, "ALTER TABLE vote_section TRUNCATE SUBPARTITION p2022_ac UPDATE INDEXES")
+    run_script(cur, "exchange.sql")
+    return delete, truncate
+
+
+def bind_variable_plan(cur):
+    cur.execute("SELECT COUNT(*) FROM vote_section WHERE election_year = :y AND state = :s",
+                y=2022, s="AC")
+    cur.fetchall()
+    cur.execute("SELECT prev_sql_id FROM v$session WHERE sid = SYS_CONTEXT('USERENV', 'SID')")
+    sql_id = cur.fetchone()[0]
+    cur.execute("SELECT * FROM TABLE(DBMS_XPLAN.DISPLAY_CURSOR(:1, NULL, 'BASIC +PARTITION'))", [sql_id])
+    return "\n".join(row[0] or "" for row in cur.fetchall())

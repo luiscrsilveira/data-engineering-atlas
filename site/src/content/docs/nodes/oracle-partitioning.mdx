@@ -1,6 +1,6 @@
 ---
 title: Partitioning and indexing
-description: Composite partitioning, local and global indexes and partition exchange in Oracle Database.
+description: Composite partitioning, pruning, local and global indexes and partition exchange in Oracle Database.
 ---
 import { Badge, Code } from '@astrojs/starlight/components';
 import schema from '../../../../../examples/oracle-partitioning/sql/schema.sql?raw';
@@ -10,14 +10,139 @@ import tests from '../../../../../examples/oracle-partitioning/test_partitioning
 import Evidence from '../../../../../examples/oracle-partitioning/evidence/output.md';
 
 <Badge text="tested" variant="success" /> Oracle Database 26ai Free · data: TSE open data (CC BY),
-votes per polling section, states AC, AP and RR, 2018 and 2022.
+votes per polling section, states AC, AP and RR, 2018 and 2022 (1,549,458 rows).
 
 Code, tests and recorded output: [`examples/oracle-partitioning`](https://github.com/luiscrsilveira/data-engineering-atlas/tree/main/examples/oracle-partitioning).
+Quotes link to the Oracle Database 26ai documentation. Statements marked **observed** come from
+this lab, not from the documentation.
 
 ## Problem
 
-A fact table that grows every load cycle is queried by period and region, but a full scan reads
-everything, and deleting or reloading one slice row by row generates large amounts of redo and undo.
+A fact table that grows at every load is queried by period and region. Without partitioning, a full
+scan reads every row ever loaded, and removing one slice with `DELETE`
+[generates redo and undo logs](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html) for the rows it deletes.
+
+## Composite partitioning
+
+The table is partitioned twice: by **range** on `election_year`, and each range is subpartitioned by
+**list** on `state`. Each subpartition is a separate segment; `vote_section` itself holds no rows.
+
+```text
+vote_section                          segment position
+├── p2018  (RANGE election_year < 2019)
+│   ├── p2018_ac  (LIST state 'AC')          1
+│   ├── p2018_ap                             2
+│   └── p2018_rr                             3
+└── p2022  (RANGE election_year < 2023)
+    ├── p2022_ac                             4
+    ├── p2022_ap                             5
+    └── p2022_rr                             6
+```
+
+The `SUBPARTITION TEMPLATE` declares the list once and Oracle applies it to every range partition.
+**Observed:** the generated names join the partition name and the template name (`p2022_ac`).
+
+Choose the keys from the access pattern: the columns that queries filter on and that data is loaded
+and retired by.
+
+## Partition pruning
+
+[Partition pruning can often improve query performance by several orders of magnitude](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-concepts.html).
+The optimizer skips the partitions that cannot contain matching rows. There are two moments for it:
+[Static pruning occurs at compile-time](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html), from constant values;
+[Dynamic pruning occurs at run-time](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html).
+
+| Predicate | Pruning | In the plan |
+|---|---|---|
+| `election_year = 2022 AND state = 'AC'` | static | `Pstart` and `Pstop` are numbers |
+| `election_year = :y AND state = :s` | dynamic | `Pstart` and `Pstop` show `KEY` |
+| `state = 'AC'` only | every range, one subpartition in each | `PARTITION RANGE ALL` |
+| `TO_CHAR(election_year) = '2022'` | usually none: the key is wrapped in a function | `ALL` |
+
+The last two rows describe general behaviour that this example does not test.
+
+### Reading Pstart and Pstop
+
+[The partition pruning information is reflected in the plan columns PSTART (PARTITION_START) and
+PSTOP (PARTITION_STOP)](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html#GUID-3F576B2F-FA87-472D-8B0F-27D88FD2B34F).
+In a composite table each plan line counts something different. **Observed** for 2022 and `AP`:
+
+| Plan line | Pstart / Pstop | Meaning |
+|---|---|---|
+| `PARTITION RANGE SINGLE` | 2 | second range partition |
+| `PARTITION LIST SINGLE` | 2 | second subpartition inside it |
+| `TABLE ACCESS FULL` | 5 | fifth segment of the whole table |
+
+## Local and global indexes
+
+A [local index is equipartitioned with the underlying table](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html#GUID-554495C0-6FE9-4F27-96A9-1562727AD401): one index segment per
+table subpartition, and Oracle keeps that layout aligned when partitions change. A global index
+covers rows of many partitions.
+
+| | Local (`ix_section_local`) | Global (`ix_candidate_global`) |
+|---|---|---|
+| Key | `city_code, zone_no, section_no` | `vote_number, office_code` |
+| Query without the partition key | probes every index segment | one B-tree probe |
+| Partition maintenance | only the affected index segments | the whole index is involved |
+| Bitmap index | [must be local](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html) | not allowed |
+
+Oracle's general guidance: [use global indexes for OLTP applications and local indexes for data
+warehousing or decision support](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-concepts.html).
+
+## Partition maintenance and index state
+
+[By default, many table maintenance operations on partitioned tables invalidate (mark UNUSABLE) the
+corresponding indexes](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html). This lab shows both behaviours:
+
+- `TRUNCATE SUBPARTITION` alone: the global index becomes `UNUSABLE`; the local index stays usable.
+- The same with `UPDATE INDEXES`: the global index stays `VALID`.
+
+In the second case the maintenance of the global index is deferred:
+[The partition maintenance operations DROP PARTITION and TRUNCATE PARTITION are optimized by
+making the index maintenance for metadata only](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html).
+The index keeps **orphaned entries** (`user_indexes.orphaned_entries = 'YES'`, asserted by the
+tests) until the scheduler job `SYS.PMO_DEFERRED_GIDX_MAINT_JOB`, `DBMS_PART.CLEANUP_GIDX` or an
+index rebuild removes them.
+
+## Partition exchange
+
+Loading a slice directly into a large table competes with the queries reading it. With exchange,
+the slice is built aside and then swapped in: Oracle
+converts the two [by exchanging their data segments](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html).
+
+1. `CREATE TABLE ... FOR EXCHANGE WITH TABLE` creates a staging table with the matching shape.
+2. Load it with a direct-path insert (`/*+ APPEND */`).
+3. Create the index that matches the local index.
+4. `EXCHANGE SUBPARTITION ... INCLUDING INDEXES UPDATE GLOBAL INDEXES`.
+
+<Code code={exchange} lang="sql" title="exchange.sql" />
+
+| Clause | Behaviour | Source |
+|---|---|---|
+| `INCLUDING INDEXES` | local index segments are exchanged too; the default is `EXCLUDING`, which leaves them `UNUSABLE` | [ALTER TABLE](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/ALTER-TABLE.html) |
+| `WITH VALIDATION` (default) | fails if a row does not belong to the target; here `ORA-14280` (**observed**) | [ALTER TABLE](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/ALTER-TABLE.html) |
+| `WITHOUT VALIDATION` | normally a dictionary-only operation; you guarantee the rows are correct | [VLDB guide](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html) |
+| `UPDATE GLOBAL INDEXES` | the global index stays usable, but [The EXCHANGE operation is no longer a fast operation](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html) | [VLDB guide](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html) |
+
+## DELETE versus TRUNCATE
+
+**Observed**, removing the same 2022/AC slice (bytes of redo generated by the session, full data):
+`DELETE` wrote about 141 MB; `TRUNCATE SUBPARTITION ... UPDATE INDEXES` wrote about 77 KB. The
+exact values are in the [evidence](#evidence). `TRUNCATE` is DDL: it cannot be rolled back and does
+not fire row triggers.
+
+## Keys outside the ranges
+
+The last partition ends before 2023. **Observed:** inserting a 2026 row fails with `ORA-14400`.
+Either add the partition before each election, or use interval partitioning, where
+[the database automatically creates interval partitions for data beyond that transition point](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html#GUID-F83CB777-F92C-43AB-A20D-EB2BCC82C32C).
+
+## Statistics
+
+The optimizer needs statistics for the table and for its partitions;
+[DBMS_STATS can gather separate statistics for each partition and global statistics](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgsql/gathering-optimizer-statistics.html).
+For large tables, [incremental statistics](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgsql/gathering-optimizer-statistics.html) avoid rescanning partitions that did not
+change. This example gathers full statistics once, because it loads once.
 
 ## When to use it
 
@@ -27,40 +152,23 @@ everything, and deleting or reloading one slice row by row generates large amoun
 
 ## When not to use it
 
-- Small tables: the sample run of this example shows no gain.
-- Queries that do not filter by the partition key may get slower, mostly with local indexes.
-- Partitioning is a paid option on Enterprise Edition. Check your license.
+- Small tables: the sample run of this example (240 rows) shows no gain.
+- Access paths that do not use the partition key: with local indexes, every index segment is probed.
+- Without a license for it: on Enterprise Edition, Partitioning is a separately licensed option. It
+  is [included in Database Free](https://docs.oracle.com/en/database/oracle/oracle-database/26/dblic/Licensing-Information.html).
 
-## Design
+## How this is measured
 
-```text
-vote_section
-├── p2018  (RANGE election_year)
-│   ├── ac   (LIST state)
-│   ├── ap
-│   └── rr
-└── p2022
-    ├── ac   <- year 2022 + AC reads only this
-    ├── ap
-    └── rr
-```
+The metric is **buffers read**: `LAST_CR_BUFFER_GETS`, defined as the
+[Number of buffers retrieved in consistent mode, during the last execution](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-SQL_PLAN_STATISTICS_ALL.html). The query runs with the
+`gather_plan_statistics` hint and the plan is printed with [`DBMS_XPLAN.DISPLAY_CURSOR`](https://docs.oracle.com/en/database/oracle/oracle-database/26/arpls/DBMS_XPLAN.html)
+and the `ALLSTATS LAST` format. Both queries are forced to a full scan with `full(v)`, on the same
+rows, to isolate pruning; without the hint the optimizer could choose an index.
 
 ## Code
 
 <Code code={schema} lang="sql" title="schema.sql" />
 <Code code={indexes} lang="sql" title="indexes.sql" />
-
-### Local and global indexes
-
-| | Local | Global |
-|---|---|---|
-| Structure | one segment per subpartition | one B-tree for the whole table |
-| After `TRUNCATE` without index maintenance | stays usable | becomes `UNUSABLE` |
-| Typical use | queries that filter by the partition key | lookups that cross partitions |
-
-### Partition exchange
-
-<Code code={exchange} lang="sql" title="exchange.sql" />
 
 ## Run it
 
@@ -78,13 +186,15 @@ cd examples/oracle-partitioning
 
 Output of `./run.sh --full`. Timing columns are removed on purpose.
 
-The comparison isolates partition pruning: both queries are forced to a full scan with the `full(v)`
-hint, on the same rows. Without the hint the optimizer could choose an index, which would measure
-something else.
-
 <Evidence />
 
 ## References
 
-- [Oracle Database VLDB and Partitioning Guide](https://docs.oracle.com/en/database/oracle/oracle-database/19/vldbg/)
+- [VLDB and Partitioning Guide: partitioning concepts](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-concepts.html)
+- [VLDB and Partitioning Guide: pruning and partitioned indexes](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html)
+- [VLDB and Partitioning Guide: partition administration](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html)
+- [SQL Language Reference: ALTER TABLE](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/ALTER-TABLE.html)
+- [SQL Tuning Guide: gathering optimizer statistics](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgsql/gathering-optimizer-statistics.html)
+- [PL/SQL Packages Reference: DBMS_XPLAN](https://docs.oracle.com/en/database/oracle/oracle-database/26/arpls/DBMS_XPLAN.html)
+- [Database Reference: V$SQL_PLAN_STATISTICS_ALL](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-SQL_PLAN_STATISTICS_ALL.html)
 - [TSE open data portal](https://dadosabertos.tse.jus.br/)
