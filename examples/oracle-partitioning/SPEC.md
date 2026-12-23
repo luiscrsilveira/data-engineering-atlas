@@ -4,18 +4,19 @@
 Show, on real public data, what composite partitioning changes in an Oracle fact table.
 
 ## Scope
-- Range (election year) + list (state) partitioning.
+- Range (quarter of the sale date) + list (region) partitioning.
 - Partition pruning, compared with an identical non-partitioned table by buffers read.
 - Local vs. global indexes and what partition maintenance does to each.
 - Partition exchange as a load technique.
 
 ## Data
-TSE open data, "votacao_secao" (CC BY), states AC, AP and RR, elections of 2018 and 2022.
-Only codes and vote counts are loaded: no names, no addresses.
+Synthetic e-commerce data warehouse, generated inside the database with `ORA_HASH`, so every run
+produces the same rows: 2,000,000 sales over 2025 and 2026, three regions, 1,000 products and
+100,000 customers.
 
 ## Acceptance (test_partitioning.py)
-1. All source rows are loaded.
-2. A query filtered by year and state reads a single subpartition.
+1. All 2,000,000 rows are generated.
+2. A query filtered by quarter and region reads a single subpartition.
 3. It reads fewer buffers than the same query on the non-partitioned table.
 4. TRUNCATE SUBPARTITION without index maintenance leaves the global index UNUSABLE
    and the local index usable.

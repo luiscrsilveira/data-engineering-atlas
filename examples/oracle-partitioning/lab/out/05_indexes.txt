@@ -1,0 +1,26 @@
+INDEX_NAME           PAR STATUS
+-------------------- --- ----------
+IX_CUSTOMER_LOCAL    YES N/A
+IX_ORDER_GLOBAL      NO  VALID
+
+2 rows selected.
+Table truncated.
+
+INDEX_NAME           STATUS
+-------------------- ----------
+IX_ORDER_GLOBAL      UNUSABLE
+
+1 row selected.
+
+STATUS     LOCAL_INDEX_SEGMENTS
+---------- --------------------
+USABLE                       24
+
+1 row selected.
+Index altered.
+
+INDEX_NAME           STATUS
+-------------------- ----------
+IX_ORDER_GLOBAL      VALID
+
+1 row selected.

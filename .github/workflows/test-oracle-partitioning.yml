@@ -9,5 +9,5 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: ./run.sh --full
+      - run: ./run.sh
         working-directory: examples/oracle-partitioning

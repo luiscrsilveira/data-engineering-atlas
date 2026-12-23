@@ -1,11 +1,10 @@
 -- local: one index segment per subpartition, maintained together with it
-CREATE INDEX ix_section_local ON vote_section (city_code, zone_no, section_no) LOCAL;
--- global: a single B-tree over all subpartitions
-CREATE INDEX ix_candidate_global ON vote_section (vote_number, office_code) GLOBAL;
+CREATE INDEX ix_customer_local ON fact_sales (customer_id, sale_date) LOCAL;
+-- global: a single B-tree over all subpartitions, to find an order without knowing its date
+CREATE INDEX ix_order_global ON fact_sales (order_id) GLOBAL;
 -- same rows without partitioning, for comparison
-CREATE TABLE vote_section_heap AS SELECT * FROM vote_section;
+CREATE TABLE fact_sales_heap AS SELECT * FROM fact_sales;
 BEGIN
-  DBMS_STATS.GATHER_TABLE_STATS(USER, 'VOTE_SECTION');
-  DBMS_STATS.GATHER_TABLE_STATS(USER, 'VOTE_SECTION_HEAP');
+  DBMS_STATS.GATHER_SCHEMA_STATS(USER);
 END;
 /

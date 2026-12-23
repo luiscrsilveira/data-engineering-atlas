@@ -1,25 +1,43 @@
-DROP TABLE IF EXISTS vote_section PURGE;
-DROP TABLE IF EXISTS vote_section_heap PURGE;
-DROP TABLE IF EXISTS vote_section_stage PURGE;
+-- e-commerce data warehouse: one sales fact table and two dimensions
+DROP TABLE IF EXISTS fact_sales PURGE;
+DROP TABLE IF EXISTS fact_sales_heap PURGE;
+DROP TABLE IF EXISTS fact_sales_stage PURGE;
+DROP TABLE IF EXISTS dim_product PURGE;
+DROP TABLE IF EXISTS dim_customer PURGE;
 
-CREATE TABLE vote_section (
-  election_year NUMBER(4) NOT NULL,
-  state         CHAR(2)   NOT NULL,
-  round_no      NUMBER(1) NOT NULL,
-  office_code   NUMBER(2) NOT NULL,
-  city_code     NUMBER(5) NOT NULL,
-  zone_no       NUMBER(4) NOT NULL,
-  section_no    NUMBER(4) NOT NULL,
-  vote_number   NUMBER(6) NOT NULL,
-  votes         NUMBER(6) NOT NULL
+CREATE TABLE dim_product (
+  product_id NUMBER(6)    PRIMARY KEY,
+  category   VARCHAR2(20) NOT NULL,
+  list_price NUMBER(8,2)  NOT NULL
+);
+
+CREATE TABLE dim_customer (
+  customer_id NUMBER(8)   PRIMARY KEY,
+  region      VARCHAR2(4) NOT NULL
+);
+
+CREATE TABLE fact_sales (
+  order_id    NUMBER(10)  NOT NULL,
+  sale_date   DATE        NOT NULL,
+  region      VARCHAR2(4) NOT NULL,
+  customer_id NUMBER(8)   NOT NULL,
+  product_id  NUMBER(6)   NOT NULL,
+  quantity    NUMBER(3)   NOT NULL,
+  amount      NUMBER(12,2) NOT NULL
 )
-PARTITION BY RANGE (election_year)
-SUBPARTITION BY LIST (state)
+PARTITION BY RANGE (sale_date)
+SUBPARTITION BY LIST (region)
 SUBPARTITION TEMPLATE (
-  SUBPARTITION ac VALUES ('AC'),
-  SUBPARTITION ap VALUES ('AP'),
-  SUBPARTITION rr VALUES ('RR')
+  SUBPARTITION amer VALUES ('AMER'),
+  SUBPARTITION emea VALUES ('EMEA'),
+  SUBPARTITION apac VALUES ('APAC')
 ) (
-  PARTITION p2018 VALUES LESS THAN (2019),
-  PARTITION p2022 VALUES LESS THAN (2023)
+  PARTITION q2025_1 VALUES LESS THAN (DATE '2025-04-01'),
+  PARTITION q2025_2 VALUES LESS THAN (DATE '2025-07-01'),
+  PARTITION q2025_3 VALUES LESS THAN (DATE '2025-10-01'),
+  PARTITION q2025_4 VALUES LESS THAN (DATE '2026-01-01'),
+  PARTITION q2026_1 VALUES LESS THAN (DATE '2026-04-01'),
+  PARTITION q2026_2 VALUES LESS THAN (DATE '2026-07-01'),
+  PARTITION q2026_3 VALUES LESS THAN (DATE '2026-10-01'),
+  PARTITION q2026_4 VALUES LESS THAN (DATE '2027-01-01')
 );

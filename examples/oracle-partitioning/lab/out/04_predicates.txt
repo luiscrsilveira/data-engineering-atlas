@@ -1,0 +1,53 @@
+Explained.
+
+PLAN_TABLE_OUTPUT
+--------------------------------------------------------------
+Plan hash value: 2656775594
+
+--------------------------------------------------------------
+| Id  | Operation               | Name       | Pstart| Pstop |
+--------------------------------------------------------------
+|   0 | SELECT STATEMENT        |            |       |       |
+|   1 |  SORT AGGREGATE         |            |       |       |
+|   2 |   PARTITION RANGE ALL   |            |     1 |     8 |
+|   3 |    PARTITION LIST SINGLE|            |   KEY |   KEY |
+|   4 |     TABLE ACCESS FULL   | FACT_SALES |   KEY |   KEY |
+--------------------------------------------------------------
+
+11 rows selected.
+
+Explained.
+
+PLAN_TABLE_OUTPUT
+--------------------------------------------------------------
+Plan hash value: 3654957423
+
+-----------------------------------------------------------
+| Id  | Operation            | Name       | Pstart| Pstop |
+-----------------------------------------------------------
+|   0 | SELECT STATEMENT     |            |       |       |
+|   1 |  SORT AGGREGATE      |            |       |       |
+|   2 |   PARTITION RANGE ALL|            |     1 |     8 |
+|   3 |    PARTITION LIST ALL|            |     1 |     3 |
+|   4 |     TABLE ACCESS FULL| FACT_SALES |     1 |    24 |
+-----------------------------------------------------------
+
+11 rows selected.
+
+Explained.
+
+PLAN_TABLE_OUTPUT
+--------------------------------------------------------------
+Plan hash value: 3276163406
+
+--------------------------------------------------------------
+| Id  | Operation               | Name       | Pstart| Pstop |
+--------------------------------------------------------------
+|   0 | SELECT STATEMENT        |            |       |       |
+|   1 |  SORT AGGREGATE         |            |       |       |
+|   2 |   PARTITION RANGE SINGLE|            |   KEY |   KEY |
+|   3 |    PARTITION LIST SINGLE|            |   KEY |   KEY |
+|   4 |     TABLE ACCESS FULL   | FACT_SALES |   KEY |   KEY |
+--------------------------------------------------------------
+
+11 rows selected.

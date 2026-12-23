@@ -1,0 +1,18 @@
+1000 rows created.
+100000 rows created.
+Commit complete.
+2000000 rows created.
+Commit complete.
+Index created.
+Index created.
+Table created.
+
+PL/SQL procedure successfully completed.
+
+PARTITION_NAME   SUBPARTITION_NAME      NUM_ROWS
+---------------- -------------------- ----------
+Q2026_4          Q2026_4_AMER             125094
+Q2026_4          Q2026_4_APAC              50384
+Q2026_4          Q2026_4_EMEA              75648
+
+3 rows selected.

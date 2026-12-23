@@ -1,0 +1,18 @@
+INSERT INTO fact_sales VALUES (2000001, DATE '2027-01-15', 'AMER', 1, 1, 1, 10)
+            *
+ERROR at line 1:
+ORA-14400: no partition found in table ATLAS.FACT_SALES for inserted partition key ["2027-01-15T00:00:00", "AMER"]
+Help: https://docs.oracle.com/error-help/db/ora-14400/
+
+Table altered.
+
+SUBPARTITION_NAME
+--------------------
+Q2027_1_AMER
+Q2027_1_APAC
+Q2027_1_EMEA
+
+3 rows selected.
+1 row created.
+
+Rollback complete.

@@ -1,0 +1,33 @@
+PL/SQL procedure successfully completed.
+125094 rows deleted.
+
+DELETE_REDO_BYTES
+-----------------
+         64482156
+
+1 row selected.
+
+Rollback complete.
+
+PL/SQL procedure successfully completed.
+Table truncated.
+
+TRUNCATE_REDO_BYTES
+-------------------
+              66528
+
+1 row selected.
+
+INDEX_NAME           STATUS     ORP
+-------------------- ---------- ---
+IX_ORDER_GLOBAL      VALID      YES
+
+1 row selected.
+
+PL/SQL procedure successfully completed.
+
+INDEX_NAME           STATUS     ORP
+-------------------- ---------- ---
+IX_ORDER_GLOBAL      VALID      NO
+
+1 row selected.

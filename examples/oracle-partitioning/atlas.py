@@ -1,4 +1,5 @@
 """Connection and SQL script helpers shared by the loader, the tests and the report."""
+import datetime
 import os
 import re
 from pathlib import Path
@@ -28,10 +29,13 @@ def run_script(cur, name):
             cur.execute(plsql)
 
 
-QUERY = """SELECT /*+ gather_plan_statistics full(v) */ office_code, vote_number, SUM(votes)
-FROM {table} v
-WHERE election_year = 2022 AND state = 'AC' AND round_no = 1
-GROUP BY office_code, vote_number"""
+SLICE = "sale_date >= DATE '2026-10-01' AND sale_date < DATE '2027-01-01' AND region = 'AMER'"
+
+# revenue by category for the Americas in the last quarter of 2026
+QUERY = """SELECT /*+ gather_plan_statistics full(s) */ p.category, SUM(s.amount)
+FROM {table} s JOIN dim_product p ON p.product_id = s.product_id
+WHERE s.sale_date >= DATE '2026-10-01' AND s.sale_date < DATE '2027-01-01' AND s.region = 'AMER'
+GROUP BY p.category"""
 
 
 def run_with_stats(cur, table):
@@ -50,10 +54,10 @@ def run_with_stats(cur, table):
 
 
 def index_status(cur):
-    cur.execute("""SELECT 'global', status FROM user_indexes WHERE index_name = 'IX_CANDIDATE_GLOBAL'
+    cur.execute("""SELECT 'global', status FROM user_indexes WHERE index_name = 'IX_ORDER_GLOBAL'
                    UNION ALL
                    SELECT 'local ' || subpartition_name, status FROM user_ind_subpartitions
-                   WHERE index_name = 'IX_SECTION_LOCAL' ORDER BY 1""")
+                   WHERE index_name = 'IX_CUSTOMER_LOCAL' ORDER BY 1""")
     return dict(cur.fetchall())
 
 
@@ -69,17 +73,17 @@ def redo_size(cur, statement):
 
 
 def delete_vs_truncate_redo(cur):
-    """Redo of removing 2022/AC row by row (rolled back) and by TRUNCATE (then reloaded)."""
-    delete = redo_size(cur, "DELETE FROM vote_section WHERE election_year = 2022 AND state = 'AC'")
+    """Redo of removing 2026-Q4/AMER row by row (rolled back) and by TRUNCATE (then reloaded)."""
+    delete = redo_size(cur, f"DELETE FROM fact_sales WHERE {SLICE}")
     cur.connection.rollback()
-    truncate = redo_size(cur, "ALTER TABLE vote_section TRUNCATE SUBPARTITION p2022_ac UPDATE INDEXES")
+    truncate = redo_size(cur, "ALTER TABLE fact_sales TRUNCATE SUBPARTITION q2026_4_amer UPDATE INDEXES")
     run_script(cur, "exchange.sql")
     return delete, truncate
 
 
 def bind_variable_plan(cur):
-    cur.execute("SELECT COUNT(*) FROM vote_section WHERE election_year = :y AND state = :s",
-                y=2022, s="AC")
+    cur.execute("SELECT COUNT(*) FROM fact_sales WHERE sale_date = :d AND region = :r",
+                d=datetime.date(2026, 11, 15), r="AMER")
     cur.fetchall()
     cur.execute("SELECT prev_sql_id FROM v$session WHERE sid = SYS_CONTEXT('USERENV', 'SID')")
     sql_id = cur.fetchone()[0]

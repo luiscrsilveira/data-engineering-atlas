@@ -1,192 +1,315 @@
 ---
-title: Partitioning e indexação
-description: Composite partitioning, pruning, índices local e global e partition exchange no Oracle Database.
+title: 'Partitioning e indexação: laboratório prático'
+description: 'Laboratório passo a passo de partitioning no Oracle para DBA júnior: pruning, índices local e global, exchange e manutenção.'
 ---
 import { Badge, Code } from '@astrojs/starlight/components';
 import schema from '../../../../../../examples/oracle-partitioning/sql/schema.sql?raw';
+import data from '../../../../../../examples/oracle-partitioning/sql/data.sql?raw';
 import indexes from '../../../../../../examples/oracle-partitioning/sql/indexes.sql?raw';
-import exchange from '../../../../../../examples/oracle-partitioning/sql/exchange.sql?raw';
-import tests from '../../../../../../examples/oracle-partitioning/test_partitioning.py?raw';
-import Evidence from '../../../../../../examples/oracle-partitioning/evidence/output.md';
+import s1 from '../../../../../../examples/oracle-partitioning/lab/01_create.sql?raw';
+import o1 from '../../../../../../examples/oracle-partitioning/lab/out/01_create.txt?raw';
+import s2 from '../../../../../../examples/oracle-partitioning/lab/02_load.sql?raw';
+import o2 from '../../../../../../examples/oracle-partitioning/lab/out/02_load.txt?raw';
+import s3 from '../../../../../../examples/oracle-partitioning/lab/03_pruning.sql?raw';
+import o3 from '../../../../../../examples/oracle-partitioning/lab/out/03_pruning.txt?raw';
+import s4 from '../../../../../../examples/oracle-partitioning/lab/04_predicates.sql?raw';
+import o4 from '../../../../../../examples/oracle-partitioning/lab/out/04_predicates.txt?raw';
+import s5 from '../../../../../../examples/oracle-partitioning/lab/05_indexes.sql?raw';
+import o5 from '../../../../../../examples/oracle-partitioning/lab/out/05_indexes.txt?raw';
+import s6 from '../../../../../../examples/oracle-partitioning/lab/06_exchange.sql?raw';
+import o6 from '../../../../../../examples/oracle-partitioning/lab/out/06_exchange.txt?raw';
+import s7 from '../../../../../../examples/oracle-partitioning/lab/07_redo.sql?raw';
+import o7 from '../../../../../../examples/oracle-partitioning/lab/out/07_redo.txt?raw';
+import s8 from '../../../../../../examples/oracle-partitioning/lab/08_new_quarter.sql?raw';
+import o8 from '../../../../../../examples/oracle-partitioning/lab/out/08_new_quarter.txt?raw';
 
-<Badge text="tested" variant="success" /> Oracle Database 26ai Free · dados: dados abertos do TSE (CC BY),
-votos por seção eleitoral, estados AC, AP e RR, 2018 e 2022 (1.549.458 linhas).
+<Badge text="tested" variant="success" /> Oracle Database 26ai Free · data warehouse de e-commerce com dados
+sintéticos e determinísticos (2.000.000 de vendas).
 
-Código, testes e saída registrada: [`examples/oracle-partitioning`](https://github.com/luiscrsilveira/data-engineering-atlas/tree/main/examples/oracle-partitioning).
-As citações (em inglês, como no original) apontam para a documentação do Oracle Database 26ai. O que
-está marcado como **observado** vem deste laboratório, não da documentação.
+**Para quem:** um DBA júnior que conhece SQL básico. **Ao final** você consegue criar uma tabela com
+composite partitioning, provar o pruning em um plano, escolher entre local e global index, recarregar
+uma fatia com partition exchange e explicar por que o `TRUNCATE` vence o `DELETE`.
 
-## Problema
+**Você precisa de:** Docker com cerca de 10 GB livres em disco e 4 GB de memória. Partitioning está
+[incluído no Database Free](https://docs.oracle.com/en/database/oracle/oracle-database/26/dblic/Licensing-Information.html); no Enterprise Edition é uma opção licenciada à parte.
 
-Uma fact table que cresce a cada carga é consultada por período e região. Sem partitioning, um full
-scan lê todas as linhas já carregadas, e remover uma fatia com `DELETE`
-[generates redo and undo logs](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html) para as linhas apagadas.
+Todos os scripts e saídas abaixo foram produzidos executando o laboratório, e o CI o repete. As
+citações (em inglês, como no original) apontam para a documentação do Oracle Database 26ai.
 
-## Composite partitioning
+## Termos que você precisa saber
 
-A tabela é particionada duas vezes: por **range** em `election_year`, e cada range é subparticionado
-por **list** em `state`. Cada subpartition é um segmento próprio; a `vote_section` em si não guarda linhas.
+| Termo | Significado |
+|---|---|
+| segment | o armazenamento físico de uma tabela, índice ou partition |
+| buffer | um bloco do banco lido da memória |
+| redo | o log das mudanças, usado para recuperar o banco |
+| partition key | a coluna que decide onde a linha é armazenada |
 
-```text
-vote_section                          segment position
-├── p2018  (RANGE election_year < 2019)
-│   ├── p2018_ac  (LIST state 'AC')          1
-│   ├── p2018_ap                             2
-│   └── p2018_rr                             3
-└── p2022  (RANGE election_year < 2023)
-    ├── p2022_ac                             4
-    ├── p2022_ap                             5
-    └── p2022_rr                             6
-```
-
-O `SUBPARTITION TEMPLATE` declara a lista uma única vez e o Oracle a aplica a cada range partition.
-**Observado:** os nomes gerados juntam o nome da partition e o nome do template (`p2022_ac`).
-
-Escolha as keys pelo padrão de acesso: as colunas que as consultas filtram e pelas quais os dados são
-carregados e descartados.
-
-## Partition pruning
-
-[Partition pruning can often improve query performance by several orders of magnitude](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-concepts.html).
-O optimizer pula as partitions que não podem conter linhas do resultado. Há dois momentos para isso:
-[Static pruning occurs at compile-time](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html), a partir de valores constantes;
-[Dynamic pruning occurs at run-time](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html).
-
-| Predicado | Pruning | No plano |
-|---|---|---|
-| `election_year = 2022 AND state = 'AC'` | static | `Pstart` e `Pstop` são números |
-| `election_year = :y AND state = :s` | dynamic | `Pstart` e `Pstop` mostram `KEY` |
-| apenas `state = 'AC'` | todos os ranges, uma subpartition em cada | `PARTITION RANGE ALL` |
-| `TO_CHAR(election_year) = '2022'` | em geral nenhum: a key está dentro de uma função | `ALL` |
-
-As duas últimas linhas descrevem o comportamento geral, que este exemplo não testa.
-
-### Como ler Pstart e Pstop
-
-[The partition pruning information is reflected in the plan columns PSTART (PARTITION_START) and
-PSTOP (PARTITION_STOP)](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html#GUID-3F576B2F-FA87-472D-8B0F-27D88FD2B34F).
-Em uma tabela composta, cada linha do plano conta uma coisa diferente. **Observado** para 2022 e `AP`:
-
-| Linha do plano | Pstart / Pstop | Significado |
-|---|---|---|
-| `PARTITION RANGE SINGLE` | 2 | segunda range partition |
-| `PARTITION LIST SINGLE` | 2 | segunda subpartition dentro dela |
-| `TABLE ACCESS FULL` | 5 | quinto segmento da tabela inteira |
-
-## Índices local e global
-
-Um [local index is equipartitioned with the underlying table](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html#GUID-554495C0-6FE9-4F27-96A9-1562727AD401): um segmento de índice
-por subpartition, e o Oracle mantém esse alinhamento quando as partitions mudam. Um global index
-cobre linhas de várias partitions.
-
-| | Local (`ix_section_local`) | Global (`ix_candidate_global`) |
-|---|---|---|
-| Key | `city_code, zone_no, section_no` | `vote_number, office_code` |
-| Consulta sem a partition key | percorre todos os segmentos do índice | uma busca em uma B-tree |
-| Partition maintenance | só os segmentos afetados | o índice inteiro é envolvido |
-| Bitmap index | [must be local](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html) | não permitido |
-
-Orientação geral da Oracle: [use global indexes for OLTP applications and local indexes for data
-warehousing or decision support](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-concepts.html).
-
-## Partition maintenance e estado dos índices
-
-[By default, many table maintenance operations on partitioned tables invalidate (mark UNUSABLE) the
-corresponding indexes](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html). Este laboratório mostra os dois comportamentos:
-
-- `TRUNCATE SUBPARTITION` sozinho: o global index fica `UNUSABLE`; o local index continua usable.
-- O mesmo com `UPDATE INDEXES`: o global index continua `VALID`.
-
-No segundo caso, a manutenção do global index é adiada:
-[The partition maintenance operations DROP PARTITION and TRUNCATE PARTITION are optimized by
-making the index maintenance for metadata only](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html).
-O índice mantém **orphaned entries** (`user_indexes.orphaned_entries = 'YES'`, verificado nos testes)
-até que o scheduler job `SYS.PMO_DEFERRED_GIDX_MAINT_JOB`, o `DBMS_PART.CLEANUP_GIDX` ou um rebuild
-as remova.
-
-## Partition exchange
-
-Carregar uma fatia direto em uma tabela grande disputa recursos com as consultas que a leem. Com o
-exchange, a fatia é montada à parte e depois trocada: o Oracle
-faz a troca [by exchanging their data segments](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html), entre a staging table e a subpartition.
-
-1. `CREATE TABLE ... FOR EXCHANGE WITH TABLE` cria uma staging table com o formato correspondente.
-2. Carregue com um direct-path insert (`/*+ APPEND */`).
-3. Crie o índice equivalente ao local index.
-4. `EXCHANGE SUBPARTITION ... INCLUDING INDEXES UPDATE GLOBAL INDEXES`.
-
-<Code code={exchange} lang="sql" title="exchange.sql" />
-
-| Cláusula | Comportamento | Fonte |
-|---|---|---|
-| `INCLUDING INDEXES` | os segmentos de índice local também são trocados; o default é `EXCLUDING`, que os deixa `UNUSABLE` | [ALTER TABLE](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/ALTER-TABLE.html) |
-| `WITH VALIDATION` (default) | falha se uma linha não pertence ao destino; aqui `ORA-14280` (**observado**) | [ALTER TABLE](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/ALTER-TABLE.html) |
-| `WITHOUT VALIDATION` | normalmente só atualiza o data dictionary; a correção das linhas é sua responsabilidade | [VLDB guide](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html) |
-| `UPDATE GLOBAL INDEXES` | o global index continua usable, mas [The EXCHANGE operation is no longer a fast operation](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html) | [VLDB guide](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html) |
-
-## DELETE versus TRUNCATE
-
-**Observado**, removendo a mesma fatia 2022/AC (bytes de redo gerados pela sessão, dados completos):
-o `DELETE` gravou cerca de 141 MB; o `TRUNCATE SUBPARTITION ... UPDATE INDEXES`, cerca de 77 KB. Os
-valores exatos estão na [evidência](#evidência). `TRUNCATE` é DDL: não permite rollback e não dispara
-row triggers.
-
-## Keys fora dos ranges
-
-A última partition termina antes de 2023. **Observado:** inserir uma linha de 2026 falha com
-`ORA-14400`. Adicione a partition antes de cada eleição ou use interval partitioning, em que
-[the database automatically creates interval partitions for data beyond that transition point](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html#GUID-F83CB777-F92C-43AB-A20D-EB2BCC82C32C).
-
-## Estatísticas
-
-O optimizer precisa de estatísticas da tabela e das partitions;
-[DBMS_STATS can gather separate statistics for each partition and global statistics](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgsql/gathering-optimizer-statistics.html).
-Em tabelas grandes, [incremental statistics](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgsql/gathering-optimizer-statistics.html) evitam reler partitions que não mudaram.
-Este exemplo coleta estatísticas completas uma vez, porque carrega uma vez.
-
-## Quando usar
-
-- Consultas e cargas seguem uma chave clara (data, região, ano da eleição).
-- Dados antigos são arquivados ou descartados em fatias inteiras.
-- As cargas podem ser preparadas à parte e trocadas de uma vez.
-
-## Quando não usar
-
-- Tabelas pequenas: a execução com a amostra deste exemplo (240 linhas) não mostra ganho.
-- Acessos que não usam a partition key: com local indexes, todos os segmentos do índice são percorridos.
-- Sem licença: no Enterprise Edition, Partitioning é uma opção licenciada à parte. Ela está
-  [incluída no Database Free](https://docs.oracle.com/en/database/oracle/oracle-database/26/dblic/Licensing-Information.html).
-
-## Como isto é medido
-
-A métrica é **buffers lidos**: `LAST_CR_BUFFER_GETS`, definido como
-[Number of buffers retrieved in consistent mode, during the last execution](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-SQL_PLAN_STATISTICS_ALL.html). A consulta roda com o hint
-`gather_plan_statistics` e o plano é exibido com [`DBMS_XPLAN.DISPLAY_CURSOR`](https://docs.oracle.com/en/database/oracle/oracle-database/26/arpls/DBMS_XPLAN.html) no formato
-`ALLSTATS LAST`. As duas consultas são forçadas a fazer full scan com `full(v)`, sobre as mesmas
-linhas, para isolar o pruning; sem o hint, o optimizer poderia escolher um índice.
-
-## Código
-
-<Code code={schema} lang="sql" title="schema.sql" />
-<Code code={indexes} lang="sql" title="indexes.sql" />
-
-## Como executar
-
-Requer Docker e [uv](https://docs.astral.sh/uv/).
+## Inicie o laboratório
 
 ```bash
-cd examples/oracle-partitioning
-./run.sh          # sample data
-./run.sh --full   # downloads about 40 MB from TSE
+git clone https://github.com/luiscrsilveira/data-engineering-atlas.git
+cd data-engineering-atlas/examples/oracle-partitioning
+[ -f .env ] || echo "ORACLE_PASSWORD=A$(openssl rand -hex 12)" > .env
+docker compose up -d --wait
+docker compose exec db bash -c 'sqlplus "atlas/$APP_USER_PASSWORD@localhost/FREEPDB1"'
 ```
 
-<Code code={tests} lang="python" title="test_partitioning.py" />
+```sql
+SQL> @/lab/setup.sql
+```
 
-## Evidência
+O último comando abre o SQL*Plus. Execute cada passo com `@/lab/<script>` ou cole os comandos.
 
-Saída de `./run.sh --full`. As colunas de tempo foram removidas de propósito.
+## Passo 1. Crie a tabela particionada
 
-<Evidence />
+**Objetivo:** Criar o warehouse e ver que uma tabela lógica é armazenada em 24 segmentos.
+
+Execute `@/lab/01_create.sql`:
+
+<Code code={s1} lang="sql" title="01_create.sql" />
+
+<details>
+<summary>schema.sql</summary>
+
+<Code code={schema} lang="sql" title="schema.sql" />
+
+</details>
+
+Saída da execução do laboratório:
+
+<Code code={o1} lang="text" />
+
+A tabela é particionada por **range** em `sale_date` (uma partition por trimestre) e cada range é
+subparticionado por **list** em `region`. Isso é *composite partitioning*: 8 trimestres × 3 regiões =
+24 segmentos. A `fact_sales` em si não guarda linhas. O `SUBPARTITION TEMPLATE` declara as regiões
+uma única vez, e a saída mostra os nomes que o Oracle montou (`Q2026_4_AMER`).
+
+<details>
+<summary>Teste seu entendimento: Quantos segmentos um nono trimestre acrescentaria?</summary>
+
+Três, um por região do template. O passo 8 comprova.
+
+</details>
+
+## Passo 2. Carregue os dados
+
+**Objetivo:** Gerar 2.000.000 de vendas, criar um local e um global index, uma cópia comum da tabela e as estatísticas.
+
+Execute `@/lab/02_load.sql`:
+
+<Code code={s2} lang="sql" title="02_load.sql" />
+
+<details>
+<summary>data.sql</summary>
+
+<Code code={data} lang="sql" title="data.sql" />
+
+</details>
+
+<details>
+<summary>indexes.sql</summary>
+
+<Code code={indexes} lang="sql" title="indexes.sql" />
+
+</details>
+
+Saída da execução do laboratório:
+
+<Code code={o2} lang="text" />
+
+`/*+ APPEND */` é um direct-path insert: as linhas são gravadas acima da high water mark, e é preciso
+fazer `COMMIT` antes de ler a tabela de novo. O optimizer precisa de estatísticas da tabela e das
+partitions: [DBMS_STATS can gather separate statistics for each partition and global statistics](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgsql/gathering-optimizer-statistics.html).
+AMER tem cerca de metade das linhas do trimestre, EMEA 30% e APAC 20%.
+
+<details>
+<summary>Teste seu entendimento: Por que manter a `fact_sales_heap`?</summary>
+
+Ela tem as mesmas linhas sem partitioning, então toda comparação tem um controle.
+
+</details>
+
+## Passo 3. Veja o partition pruning
+
+**Objetivo:** Executar a mesma consulta nas duas tabelas e comparar a coluna `Buffers` dos dois planos.
+
+Execute `@/lab/03_pruning.sql`:
+
+<Code code={s3} lang="sql" title="03_pruning.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o3} lang="text" />
+
+[Partition pruning can often improve query performance by several orders of magnitude](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-concepts.html):
+o optimizer pula os segmentos que não podem conter as linhas. Como ler o primeiro plano:
+
+| Linha | Pstart / Pstop | Significado |
+|---|---|---|
+| `PARTITION RANGE SINGLE` | 8 | oitavo trimestre |
+| `PARTITION LIST SINGLE` | `KEY` | uma região, resolvida em run-time |
+| `TABLE ACCESS FULL` | 22 | 22º segmento da tabela inteira |
+
+`Buffers` conta blocos lidos; [`Reads`](https://docs.oracle.com/en/database/oracle/oracle-database/26/arpls/DBMS_XPLAN.html) conta os que vieram do disco. `E-Rows` é a estimativa
+do optimizer e `A-Rows` o que aconteceu de fato. `full(s)` força full scan nas duas tabelas, para que
+só o pruning seja diferente. Seus números de buffers podem variar; o que importa é a proporção.
+
+<details>
+<summary>Teste seu entendimento: No segundo plano não há colunas `Pstart` e `Pstop`. Por quê?</summary>
+
+A `fact_sales_heap` não é particionada, então não há o que podar: o segmento inteiro é lido.
+
+</details>
+
+## Passo 4. Aprenda quais predicados fazem pruning
+
+**Objetivo:** Comparar três predicados e reconhecê-los no plano.
+
+Execute `@/lab/04_predicates.sql`:
+
+<Code code={s4} lang="sql" title="04_predicates.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o4} lang="text" />
+
+[Static pruning occurs at compile-time](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html); [Dynamic pruning occurs at run-time](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html).
+[The partition pruning information is reflected in the plan columns PSTART (PARTITION_START) and
+PSTOP (PARTITION_STOP)](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html#GUID-3F576B2F-FA87-472D-8B0F-27D88FD2B34F).
+
+1. Apenas `region = 'AMER'`: `PARTITION RANGE ALL`, mas uma região dentro de cada trimestre.
+2. `TO_CHAR(sale_date, 'YYYY') = '2026'`: os 24 segmentos. A função esconde a partition key.
+3. Bind variables: `KEY`. O segmento é escolhido quando a consulta executa.
+
+<details>
+<summary>Teste seu entendimento: Como reescrever o predicado 2 para que haja pruning?</summary>
+
+`sale_date >= DATE '2026-01-01' AND sale_date < DATE '2027-01-01'`. O plano mostra `PARTITION RANGE ITERATOR` de 5 a 8: os quatro trimestres de 2026.
+
+</details>
+
+## Passo 5. Compare local e global index
+
+**Objetivo:** Ver o que um `TRUNCATE` sem index maintenance faz com cada tipo de índice.
+
+Execute `@/lab/05_indexes.sql`:
+
+<Code code={s5} lang="sql" title="05_indexes.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o5} lang="text" />
+
+Um [local index is equipartitioned with the underlying table](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-availability.html#GUID-554495C0-6FE9-4F27-96A9-1562727AD401): 24 segmentos de índice, um
+por segmento da tabela. O global index é uma única B-tree. [By default, many table maintenance
+operations on partitioned tables invalidate (mark UNUSABLE) the corresponding indexes](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html):
+depois do `TRUNCATE`, o global index fica `UNUSABLE` e os segmentos locais continuam usable. Um
+índice particionado aparece como `N/A` em `user_indexes`; o status está em `user_ind_subpartitions`.
+
+Orientação da Oracle: [use global indexes for OLTP applications and local indexes for data
+warehousing or decision support](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-concepts.html).
+
+<details>
+<summary>Teste seu entendimento: O que evitaria o rebuild?</summary>
+
+Acrescentar `UPDATE INDEXES` ao `TRUNCATE`, como faz o passo 7.
+
+</details>
+
+## Passo 6. Recarregue um trimestre com partition exchange
+
+**Objetivo:** Montar os dados à parte e trocá-los de uma vez, e ver a validação rejeitar uma carga errada.
+
+Execute `@/lab/06_exchange.sql`:
+
+<Code code={s6} lang="sql" title="06_exchange.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o6} lang="text" />
+
+O exchange converte a staging table e a subpartition [by exchanging their data segments](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html).
+
+- `WITH VALIDATION` é o [default](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/ALTER-TABLE.html): as 10 linhas de EMEA são rejeitadas com `ORA-14280`.
+- `INCLUDING INDEXES` troca também o local index; o [default é EXCLUDING](https://docs.oracle.com/en/database/oracle/oracle-database/26/sqlrf/ALTER-TABLE.html), que o deixa `UNUSABLE`.
+- Com `UPDATE GLOBAL INDEXES`, [The EXCHANGE operation is no longer a fast operation](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html).
+- `WITHOUT VALIDATION` pula a conferência. É mais rápido, e a correção das linhas passa a ser sua.
+
+Depois da troca, a staging table fica vazia: ela recebeu o segmento antigo (truncado).
+
+<details>
+<summary>Teste seu entendimento: Por que criar o `ix_stage` antes do exchange?</summary>
+
+O `INCLUDING INDEXES` precisa de um índice na staging table equivalente ao local index.
+
+</details>
+
+## Passo 7. Meça DELETE contra TRUNCATE
+
+**Objetivo:** Remover a mesma fatia de duas formas e comparar o redo gerado pela sua sessão.
+
+Execute `@/lab/07_redo.sql`:
+
+<Code code={s7} lang="sql" title="07_redo.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o7} lang="text" />
+
+O `DELETE` altera linha a linha e [generates redo and undo logs](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html). O `TRUNCATE` é DDL:
+desaloca o segmento, grava muito pouco redo, não permite rollback e não dispara row triggers.
+
+A saída mostra também as **orphaned entries**: [The partition maintenance operations DROP PARTITION
+and TRUNCATE PARTITION are optimized by making the index maintenance for metadata only](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html). O
+global index continua `VALID` com `ORPHANED_ENTRIES = YES`, até que o job
+`SYS.PMO_DEFERRED_GIDX_MAINT_JOB` ou o `DBMS_PART.CLEANUP_GIDX` as remova.
+
+A fatia fica vazia depois deste passo. Recarregue-a com o passo 6 antes de repetir o passo 7: em uma fatia
+vazia não há o que limpar e o `CLEANUP_GIDX` gera `ORA-20000`.
+
+<details>
+<summary>Teste seu entendimento: Quando o `DELETE` ainda é a escolha certa?</summary>
+
+Quando é preciso remover só algumas linhas de uma partition, poder fazer rollback ou disparar triggers.
+
+</details>
+
+## Passo 8. Trate um novo trimestre
+
+**Objetivo:** Inserir uma venda que nenhuma partition aceita, e resolver.
+
+Execute `@/lab/08_new_quarter.sql`:
+
+<Code code={s8} lang="sql" title="08_new_quarter.sql" />
+
+Saída da execução do laboratório:
+
+<Code code={o8} lang="text" />
+
+A última partition termina antes de 2027, então o insert falha com `ORA-14400`. Depois do
+`ADD PARTITION`, o template criou sozinho as três subpartitions. Para não criar partitions à mão, use
+interval partitioning, em que [the database automatically creates interval partitions for data beyond
+that transition point](https://docs.oracle.com/en/database/oracle/oracle-database/26/vldbg/partition-admin.html#GUID-F83CB777-F92C-43AB-A20D-EB2BCC82C32C).
+
+<details>
+<summary>Teste seu entendimento: Quem deve criar a próxima partition em produção?</summary>
+
+O interval partitioning ou um job agendado e monitorado. Tarefa manual um dia é esquecida.
+
+</details>
+
+## Limpeza
+
+```bash
+docker compose down -v
+```
+
+## Verificação automatizada
+
+O `./run.sh` faz o exercício inteiro sem intervenção: gera os dados, roda
+[9 testes](https://github.com/luiscrsilveira/data-engineering-atlas/blob/main/examples/oracle-partitioning/test_partitioning.py) e repete os oito passos,
+falhando se algum passo gerar um erro inesperado.
 
 ## Referências
 
@@ -197,4 +320,3 @@ Saída de `./run.sh --full`. As colunas de tempo foram removidas de propósito.
 - [SQL Tuning Guide: gathering optimizer statistics](https://docs.oracle.com/en/database/oracle/oracle-database/26/tgsql/gathering-optimizer-statistics.html)
 - [PL/SQL Packages Reference: DBMS_XPLAN](https://docs.oracle.com/en/database/oracle/oracle-database/26/arpls/DBMS_XPLAN.html)
 - [Database Reference: V$SQL_PLAN_STATISTICS_ALL](https://docs.oracle.com/en/database/oracle/oracle-database/26/refrn/V-SQL_PLAN_STATISTICS_ALL.html)
-- [Portal de dados abertos do TSE](https://dadosabertos.tse.jus.br/)

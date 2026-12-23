@@ -11,6 +11,8 @@ services:
     volumes:
       - oradata:/opt/oracle/oradata
       - ./init:/container-entrypoint-initdb.d:ro
+      - ./sql:/sql:ro
+      - ./lab:/lab:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh"]
       interval: 10s

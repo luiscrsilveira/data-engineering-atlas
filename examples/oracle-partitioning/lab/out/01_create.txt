@@ -1,0 +1,25 @@
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table created.
+Table created.
+Table created.
+
+PARTITION_NAME   SUBPARTITION_NAME
+---------------- --------------------
+Q2025_1          Q2025_1_AMER
+Q2025_1          Q2025_1_APAC
+Q2025_1          Q2025_1_EMEA
+Q2026_4          Q2026_4_AMER
+Q2026_4          Q2026_4_APAC
+Q2026_4          Q2026_4_EMEA
+
+6 rows selected.
+
+SEGMENTS_OF_FACT_SALES
+----------------------
+                    24
+
+1 row selected.

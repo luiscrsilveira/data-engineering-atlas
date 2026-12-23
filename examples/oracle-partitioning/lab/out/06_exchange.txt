@@ -1,0 +1,34 @@
+Table created.
+10 rows created.
+Commit complete.
+
+ALTER TABLE fact_sales EXCHANGE SUBPARTITION q2026_4_amer WITH TABLE fact_sales_stage
+                                                                     *
+ERROR at line 1:
+ORA-14280: all rows in table do not qualify for specified subpartition
+Help: https://docs.oracle.com/error-help/db/ora-14280/
+
+Table truncated.
+125094 rows created.
+Commit complete.
+Index created.
+Table altered.
+
+ ROWS_BACK
+----------
+    125094
+
+1 row selected.
+
+ROWS_LEFT_IN_STAGE
+------------------
+                 0
+
+1 row selected.
+
+INDEX_NAME           STATUS
+-------------------- ----------
+IX_ORDER_GLOBAL      VALID
+
+1 row selected.
+Table dropped.
