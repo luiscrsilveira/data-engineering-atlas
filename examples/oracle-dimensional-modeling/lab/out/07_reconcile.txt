@@ -1,0 +1,14 @@
+TABLE_NAME       LINE_COUNT   QUANTITY             REVENUE
+---------------- ---------- ---------- -------------------
+source              2000871    6000679    1,485,024,526.10
+star                2000871    6000679    1,485,024,526.10
+
+2 rows selected.
+
+no rows selected
+
+MISSING_LINES
+-------------
+            0
+
+1 row selected.

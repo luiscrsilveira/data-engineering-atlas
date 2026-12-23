@@ -8,3 +8,4 @@ docker compose up -d --wait --wait-timeout 600
 deps=(--with oracledb==3.* --with pytest==8.*)
 uv run -q "${deps[@]}" python load.py
 uv run -q "${deps[@]}" pytest -q test_model.py
+uv run -q "${deps[@]}" python lab.py

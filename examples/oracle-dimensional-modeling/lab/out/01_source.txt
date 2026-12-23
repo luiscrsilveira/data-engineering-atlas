@@ -1,0 +1,40 @@
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table dropped.
+Table created.
+Table created.
+Table created.
+Table created.
+Table created.
+Table created.
+8 rows created.
+8 rows created.
+100000 rows created.
+1000 rows created.
+500000 rows created.
+2000871 rows created.
+Commit complete.
+
+TABLE_NAME        ROW_COUNT
+---------------- ----------
+src_customer         100000
+src_order            500000
+src_order_item      2000871
+src_product            1000
+
+4 rows selected.
+
+  ORDER_ID CUSTOMER_ID ORDER_DATE             FREIGHT    LINE_NO PRODUCT_ID   QUANTITY UNIT_PRICE
+---------- ----------- ---------- ------------------- ---------- ---------- ---------- ----------
+         1       52938 2025-01-31               28.04          1        511          3      58.61
+         1       52938 2025-01-31               28.04          2        255          3      65.92
+         1       52938 2025-01-31               28.04          3        708          4     138.47
+
+3 rows selected.

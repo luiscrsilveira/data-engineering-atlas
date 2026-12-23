@@ -1,0 +1,12 @@
+-- readable column widths for the lab
+SET LINESIZE 130 PAGESIZE 100 TAB OFF FEEDBACK ON
+SET FEEDBACK OFF
+ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD';
+SET FEEDBACK ON
+COLUMN table_name        FORMAT A16
+COLUMN region            FORMAT A6
+COLUMN category_name     FORMAT A13
+COLUMN country_name      FORMAT A16
+COLUMN plan_table_output FORMAT A128
+COLUMN revenue           FORMAT 999,999,999,990.00
+COLUMN freight           FORMAT 999,999,999,990.00

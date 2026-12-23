@@ -1,0 +1,12 @@
+Table created.
+1095 rows created.
+Commit complete.
+
+  DATE_KEY FULL_DATE        YEAR    QUARTER      MONTH MONTH_NAM DAY_NAME
+---------- ---------- ---------- ---------- ---------- --------- ---------
+  20261230 2026-12-30       2026          4         12 December  Wednesday
+  20261231 2026-12-31       2026          4         12 December  Thursday
+  20270101 2027-01-01       2027          1          1 January   Friday
+  20270102 2027-01-02       2027          1          1 January   Saturday
+
+4 rows selected.

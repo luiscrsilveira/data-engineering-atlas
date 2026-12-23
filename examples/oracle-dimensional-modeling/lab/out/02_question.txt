@@ -1,0 +1,78 @@
+PL/SQL procedure successfully completed.
+
+REGION CATEGORY_NAME             REVENUE
+------ ------------- -------------------
+AMER   Beauty              48,778,782.36
+AMER   Books               44,241,737.36
+AMER   Electronics         44,081,540.05
+AMER   Fashion             45,219,730.54
+AMER   Grocery             45,095,126.81
+AMER   Home                51,662,558.07
+AMER   Sports              46,800,968.34
+AMER   Toys                46,882,402.89
+APAC   Beauty              19,396,794.75
+APAC   Books               17,808,902.30
+APAC   Electronics         17,687,891.85
+APAC   Fashion             18,160,969.74
+APAC   Grocery             17,774,667.26
+APAC   Home                20,768,767.37
+APAC   Sports              18,487,485.84
+APAC   Toys                18,508,553.84
+EMEA   Beauty              29,059,501.53
+EMEA   Books               26,109,444.01
+EMEA   Electronics         26,376,011.12
+EMEA   Fashion             27,012,585.00
+EMEA   Grocery             26,385,157.57
+EMEA   Home                30,626,839.42
+EMEA   Sports              27,894,003.01
+EMEA   Toys                27,885,086.61
+
+24 rows selected.
+
+PLAN_TABLE_OUTPUT
+----------------------------------------------------------------------------------------------------------
+SQL_ID  20zz3m9000qf5, child number 0
+-------------------------------------
+SELECT /*+ gather_plan_statistics */ co.region, ca.category_name,
+ SUM(i.quantity * i.unit_price) AS revenue FROM src_order_item i JOIN
+src_order o     ON o.order_id = i.order_id JOIN src_customer cu ON
+cu.customer_id = o.customer_id JOIN src_country co  ON co.country_code
+= cu.country_code JOIN src_product p   ON p.product_id = i.product_id
+JOIN src_category ca ON ca.category_id = p.category_id WHERE
+o.order_date >= DATE '2026-01-01' AND o.order_date < DATE '2027-01-01'
+GROUP BY co.region, ca.category_name ORDER BY co.region,
+ca.category_name
+
+Plan hash value: 1025100741
+
+----------------------------------------------------------------------------------------------------------
+| Id  | Operation                | Name           | Starts | E-Rows | A-Rows | Buffers | Reads  | Writes |
+----------------------------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT         |                |      1 |        |     24 |    9205 |   6944 |   6913 |
+|   1 |  SORT GROUP BY           |                |      1 |     17 |     24 |    9205 |   6944 |   6913 |
+|*  2 |   HASH JOIN              |                |      1 |    988K|   1000K|    9205 |   6944 |   6913 |
+|   3 |    TABLE ACCESS FULL     | SRC_CATEGORY   |      1 |      8 |      8 |       6 |      0 |      0 |
+|*  4 |    HASH JOIN             |                |      1 |    988K|   1000K|    9199 |   6944 |   6913 |
+|   5 |     TABLE ACCESS FULL    | SRC_PRODUCT    |      1 |   1000 |   1000 |       6 |      0 |      0 |
+|*  6 |     HASH JOIN            |                |      1 |    988K|   1000K|    9193 |   6944 |   6913 |
+|   7 |      TABLE ACCESS FULL   | SRC_COUNTRY    |      1 |      8 |      8 |       6 |      0 |      0 |
+|*  8 |      HASH JOIN           |                |      1 |    988K|   1000K|    9187 |   6944 |   6913 |
+|   9 |       TABLE ACCESS FULL  | SRC_ORDER_ITEM |      1 |   2000K|   2000K|    6859 |      0 |      0 |
+|  10 |       VIEW               | VW_GBF_31      |      1 |    250K|    250K|    2328 |      0 |      0 |
+|* 11 |        HASH JOIN         |                |      1 |    250K|    250K|    2328 |      0 |      0 |
+|  12 |         TABLE ACCESS FULL| SRC_CUSTOMER   |      1 |    100K|    100K|     442 |      0 |      0 |
+|* 13 |         TABLE ACCESS FULL| SRC_ORDER      |      1 |    250K|    250K|    1886 |      0 |      0 |
+----------------------------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   2 - access("CA"."CATEGORY_ID"="P"."CATEGORY_ID")
+   4 - access("P"."PRODUCT_ID"="I"."PRODUCT_ID")
+   6 - access("CO"."COUNTRY_CODE"="ITEM_2")
+   8 - access("ITEM_1"="I"."ORDER_ID")
+  11 - access("CU"."CUSTOMER_ID"="O"."CUSTOMER_ID")
+  13 - filter(("O"."ORDER_DATE">=TO_DATE(' 2026-01-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss') AND
+              "O"."ORDER_DATE"<TO_DATE(' 2027-01-01 00:00:00', 'syyyy-mm-dd hh24:mi:ss')))
+
+44 rows selected.

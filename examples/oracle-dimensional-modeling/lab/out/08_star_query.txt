@@ -1,0 +1,66 @@
+REGION CATEGORY_NAME             REVENUE
+------ ------------- -------------------
+AMER   Beauty              48,778,782.36
+AMER   Books               44,241,737.36
+AMER   Electronics         44,081,540.05
+AMER   Fashion             45,219,730.54
+AMER   Grocery             45,095,126.81
+AMER   Home                51,662,558.07
+AMER   Sports              46,800,968.34
+AMER   Toys                46,882,402.89
+APAC   Beauty              19,396,794.75
+APAC   Books               17,808,902.30
+APAC   Electronics         17,687,891.85
+APAC   Fashion             18,160,969.74
+APAC   Grocery             17,774,667.26
+APAC   Home                20,768,767.37
+APAC   Sports              18,487,485.84
+APAC   Toys                18,508,553.84
+EMEA   Beauty              29,059,501.53
+EMEA   Books               26,109,444.01
+EMEA   Electronics         26,376,011.12
+EMEA   Fashion             27,012,585.00
+EMEA   Grocery             26,385,157.57
+EMEA   Home                30,626,839.42
+EMEA   Sports              27,894,003.01
+EMEA   Toys                27,885,086.61
+
+24 rows selected.
+
+PLAN_TABLE_OUTPUT
+------------------------------------------------------------------------------------
+SQL_ID  fvy0959q072at, child number 0
+-------------------------------------
+SELECT /*+ gather_plan_statistics */ c.region, p.category_name,
+SUM(f.amount) AS revenue FROM fact_sales f JOIN dim_date d     ON
+d.date_key = f.date_key JOIN dim_customer c ON c.customer_key =
+f.customer_key JOIN dim_product p  ON p.product_key = f.product_key
+WHERE d.year = 2026 GROUP BY c.region, p.category_name ORDER BY
+c.region, p.category_name
+
+Plan hash value: 2137928277
+
+------------------------------------------------------------------------------------
+| Id  | Operation              | Name         | Starts | E-Rows | A-Rows | Buffers |
+------------------------------------------------------------------------------------
+|   0 | SELECT STATEMENT       |              |      1 |        |     24 |   12298 |
+|   1 |  SORT GROUP BY         |              |      1 |     17 |     24 |   12298 |
+|*  2 |   HASH JOIN            |              |      1 |   1000K|   1000K|   12298 |
+|   3 |    TABLE ACCESS FULL   | DIM_PRODUCT  |      1 |   1000 |   1000 |      15 |
+|*  4 |    HASH JOIN           |              |      1 |   1000K|   1000K|   12283 |
+|   5 |     TABLE ACCESS FULL  | DIM_CUSTOMER |      1 |    100K|    100K|     878 |
+|*  6 |     HASH JOIN          |              |      1 |   1000K|   1000K|   11405 |
+|   7 |      VIEW              | VW_GBF_17    |      1 |    365 |    365 |      15 |
+|*  8 |       TABLE ACCESS FULL| DIM_DATE     |      1 |    365 |    365 |      15 |
+|   9 |      TABLE ACCESS FULL | FACT_SALES   |      1 |   2000K|   2000K|   11390 |
+------------------------------------------------------------------------------------
+
+Predicate Information (identified by operation id):
+---------------------------------------------------
+
+   2 - access("P"."PRODUCT_KEY"="F"."PRODUCT_KEY")
+   4 - access("C"."CUSTOMER_KEY"="F"."CUSTOMER_KEY")
+   6 - access("ITEM_1"="F"."DATE_KEY")
+   8 - filter("D"."YEAR"=2026)
+
+34 rows selected.

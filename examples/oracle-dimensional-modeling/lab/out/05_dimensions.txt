@@ -1,0 +1,21 @@
+Table created.
+Table created.
+100000 rows created.
+1000 rows created.
+Commit complete.
+
+CUSTOMER_KEY CUSTOMER_ID CUSTOMER_NAME                  COUNTRY_NAME     REGION I
+------------ ----------- ------------------------------ ---------------- ------ -
+          41          41 Customer 41                    United States    AMER   Y
+          42          42 Customer 42                    United States    AMER   Y
+          43          43 Customer 43                    Brazil           AMER   Y
+
+3 rows selected.
+
+PRODUCT_KEY PRODUCT_ID PRODUCT_NAME                   CATEGORY_NAME LIST_PRICE
+----------- ---------- ------------------------------ ------------- ----------
+          1          1 Product 1                      Books             103.33
+          2          2 Product 2                      Home              282.52
+          3          3 Product 3                      Fashion           334.44
+
+3 rows selected.

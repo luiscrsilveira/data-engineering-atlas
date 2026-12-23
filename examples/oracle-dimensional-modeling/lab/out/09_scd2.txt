@@ -1,0 +1,30 @@
+1 row updated.
+1 row updated.
+1 row created.
+2 rows created.
+4 rows created.
+4 rows created.
+Commit complete.
+
+CUSTOMER_KEY CUSTOMER_ID COUNTRY_NAME     REGION VALID_FROM VALID_TO   I
+------------ ----------- ---------------- ------ ---------- ---------- -
+          42          42 United States    AMER   2025-01-01 2027-01-01 N
+      100001          42 Portugal         EMEA   2027-01-01 9999-12-31 Y
+
+2 rows selected.
+
+      YEAR REGION             REVENUE
+---------- ------ -------------------
+      2025 AMER             15,454.13
+      2026 AMER              1,785.55
+      2027 EMEA                771.70
+
+3 rows selected.
+
+      YEAR REGION             REVENUE
+---------- ------ -------------------
+      2025 EMEA             15,454.13
+      2026 EMEA              1,785.55
+      2027 EMEA                771.70
+
+3 rows selected.
